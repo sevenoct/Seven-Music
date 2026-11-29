@@ -4369,10 +4369,10 @@ index 0000000..4e5e8b7
 +}
 diff --git a/src/ui/hero.rs b/src/ui/hero.rs
 new file mode 100644
-index 0000000..6aea234
+index 0000000..b524330
 --- /dev/null
 +++ b/src/ui/hero.rs
-@@ -0,0 +1,656 @@
+@@ -0,0 +1,659 @@
 +//! Home's lead carousel, after Mochy Music's home header.
 +//!
 +//! By default each slide stands on the same soft multi-colour gradient as the player (nine colours
@@ -4834,7 +4834,10 @@ index 0000000..6aea234
 +    let title = if name.is_empty() { fx::greeting(hh).to_owned() } else { format!("{}, {}", fx::greeting(hh), name) };
 +    // The title itself is drawn by `fx::pinned_head`, over the scroll, so that it can stay at the
 +    // top and turn into the word "Home" as the page scrolls; it is told where it would sit here.
-+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("home-greet"), (title.clone(), greet.left() + 2.0, greet.top() + 6.0, ctx.cumulative_pass_nr())));
++    // The pass number is read BEFORE `data_mut`: asking the context for anything inside that
++    // closure takes its lock a second time and freezes the whole app.
++    let pass = ctx.cumulative_pass_nr();
++    ctx.data_mut(|d| d.insert_temp(egui::Id::new("home-greet"), (title.clone(), greet.left() + 2.0, greet.top() + 6.0, pass)));
 +    let when = format!("{}, {} {} · {}", fx::DAYS[wd % 7], fx::MONTHS[(mo as usize).saturating_sub(1).min(11)], dd, fx::clock_text(hh, mm));
 +    let when_r = ui.painter().text(pos2(greet.left() + 3.0, greet.top() + 50.0), Align2::LEFT_TOP, when, theme::semibold(14.0), theme::text_dim());
 +    if name.is_empty() {
