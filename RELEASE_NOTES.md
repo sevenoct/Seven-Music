@@ -1,5 +1,10 @@
 ## What's new
 
+- **Quieter, cleaner notifications:** the little messages at the bottom (such as "Playlist deleted" or "Import successful") are now a slim dark pill in the same glass as the player bar, with a thin edge and softer shadow. A small dot in front tells the kind at a glance: red for a failure, green for something done, grey for everything else.
+- **Seven has its own data folder:** settings, downloads and caches now live in a folder called **Seven Music** instead of ytm-rs. The first launch moves everything over by itself, so your settings, playlists and sign-in stay. The log files are now seven.log and seven.prev.log.
+- **No more "Verifying lyrics access" window:** that small window never pops up now. The check runs fully in the background; if it can't pass by itself it gives up quietly after a few seconds and the other lyrics sources carry on.
+- **Delete a playlist saved in the app from its card:** the three-dot menu on its cover (in Library, before you open it) now has **Delete playlist**, and it also leaves the sidebar. Delete no longer asks to click twice, here or on its page.
+- **Welcome card matches the other dialogs:** it now has the same thin outline too.
 - **Playlists saved in the app look like account playlists:** the page now has the same cover glow, big title, round Shuffle / Play / Search / More buttons, search box and song list as a playlist from your YouTube Music account. Import to YouTube Music and Delete are in its More menu.
 - **Importing to YouTube Music no longer ends on an error page:** Seven now waits until the new playlist can be opened, shows **Import successful**, and takes you straight to the playlist in your account. The "Loading playlist failed: the service returned an empty playlist" message is gone.
 - **Contact in About Seven:** the email address music@sevenboy.my.id is added, with a line above the contacts for bug reports and suggestions.
