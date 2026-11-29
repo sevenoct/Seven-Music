@@ -2636,7 +2636,7 @@ index c100c60..b75dc27 100644
          }
      }
 diff --git a/src/main.rs b/src/main.rs
-index 0cb1812..0ef0075 100644
+index 0cb1812..d21d6c4 100644
 --- a/src/main.rs
 +++ b/src/main.rs
 @@ -16,6 +16,7 @@ mod child_process;
@@ -2647,7 +2647,21 @@ index 0cb1812..0ef0075 100644
  mod deeplink;
  mod discord;
  mod dash;
-@@ -114,8 +115,8 @@ fn main() -> eframe::Result {
+@@ -106,6 +107,13 @@ fn main() -> eframe::Result {
+     }
+     init_logging();
+     guard_settings(&data_dir());
++    // Fix flicker as saved, before any window: see `ui::preset_fix_flicker`.
++    ui::preset_fix_flicker(
++        std::fs::File::open(data_dir().join("app.ron"))
++            .ok()
++            .and_then(|f| ron::de::from_reader::<_, std::collections::HashMap<String, String>>(std::io::BufReader::new(f)).ok())
++            .is_some_and(|m| m.get("fix_flicker").is_some_and(|v| v == "1")),
++    );
+     update::clean_portable();
+     stream::init_dev_hooks();
+     proxy::init(&data_dir());
+@@ -114,8 +122,8 @@ fn main() -> eframe::Result {
      // taskbar, so automated test runs don't pop up over whatever the user is doing.
      let background = std::env::var_os("YTM_BACKGROUND").is_some();
      let mut viewport = egui::ViewportBuilder::default()
@@ -2658,7 +2672,7 @@ index 0cb1812..0ef0075 100644
          .with_inner_size(DEFAULT_SIZE)
          .with_min_inner_size(MIN_SIZE)
          // Windows: the app draws its own title bar (see `ui::titlebar`).
-@@ -267,7 +268,7 @@ fn main() -> eframe::Result {
+@@ -267,7 +275,7 @@ fn main() -> eframe::Result {
      let run = tray::wayland::run(options, create_app);
      #[cfg(not(target_os = "linux"))]
      let run = eframe::run_native(
@@ -2667,7 +2681,7 @@ index 0cb1812..0ef0075 100644
          options,
          Box::new(|cc| Ok(Box::new(create_app(cc)?))),
      );
-@@ -344,9 +345,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
+@@ -344,9 +352,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
      }
  }
  
@@ -2718,7 +2732,7 @@ index 0cb1812..0ef0075 100644
      let mut builder = env_logger::Builder::from_env(
          // A test build can be made more talkative: YTM_DEFAULT_LOG=warn,bitchord=debug cargo build.
          env_logger::Env::default().default_filter_or(option_env!("YTM_DEFAULT_LOG").unwrap_or("warn,bitchord=info")),
-@@ -356,16 +396,44 @@ fn init_logging() {
+@@ -356,16 +403,44 @@ fn init_logging() {
          if let Ok(file) = std::fs::File::create(path) {
              builder.target(env_logger::Target::Pipe(Box::new(file)));
          }
@@ -3403,10 +3417,10 @@ index 420d560..610a67f 100644
              ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
 diff --git a/src/ui/fx.rs b/src/ui/fx.rs
 new file mode 100644
-index 0000000..af33f3e
+index 0000000..8633e10
 --- /dev/null
 +++ b/src/ui/fx.rs
-@@ -0,0 +1,679 @@
+@@ -0,0 +1,697 @@
 +//! Small effects borrowed from Mochy Music: the wavy seek line, the like burst, the press
 +//! bounce, the visualizer beside the player, the staggered entrance of cards and the
 +//! greeting on Home. Everything is drawn with the painter calls the rest of the app
@@ -4031,13 +4045,31 @@ index 0000000..af33f3e
 +    let left = inner.left() + 2.0;
 +    match page {
 +        Page::Home => {
-+            // The greeting scrolls away; the page's name takes its place at the top.
-+            let k = theme::ease_out(((scroll_y - 40.0) / 70.0).clamp(0.0, 1.0));
-+            if k <= 0.0 {
-+                return;
-+            }
++            // The greeting climbs with the page to the top and stays there, and as the page goes
++            // on scrolling it turns into the word "Home": the old words thin out as they shrink
++            // while the new ones come up in the same place.
++            let ss = |a: f32, b: f32, x: f32| {
++                let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
++                t * t * (3.0 - 2.0 * t)
++            };
++            let m = theme::ease_in_out((scroll_y / 90.0).clamp(0.0, 1.0));
++            let k = theme::ease_out(((scroll_y - 20.0) / 60.0).clamp(0.0, 1.0));
 +            scrim(ui, inner, ground, k * 0.96);
-+            ui.painter().text(pos2(left + 2.0, inner.top() + 30.0 + 6.0 * (1.0 - k)), egui::Align2::LEFT_CENTER, "Home", theme::bold(30.0), theme::with_alpha(theme::text(), k));
++            // Where Home's hero said it would put the title this frame (nothing while it is loading).
++            let greet = ctx.data(|d| d.get_temp::<(String, f32, f32, u64)>(Id::new("home-greet"))).filter(|g| g.3 == ctx.cumulative_pass_nr());
++            let x = greet.as_ref().map_or(left + 2.0, |g| g.1);
++            let (a_greet, a_home) = (1.0 - ss(0.0, 0.6, m), ss(0.4, 1.0, m));
++            if let Some((title, _, top, _)) = greet
++                && a_greet > 0.0
++            {
++                // Climbs with the page until the line is level with the pinned name, then stays.
++                let size = 34.0 - 4.0 * m;
++                let y = top.max(inner.top() + 13.0) + (34.0 - size) * 0.5 - 5.0 * m;
++                ui.painter().text(pos2(x, y), egui::Align2::LEFT_TOP, title, theme::bold(size), theme::with_alpha(theme::text(), a_greet));
++            }
++            if a_home > 0.0 {
++                ui.painter().text(pos2(x, inner.top() + 30.0 + 6.0 * (1.0 - a_home)), egui::Align2::LEFT_CENTER, "Home", theme::bold(30.0), theme::with_alpha(theme::text(), a_home));
++            }
 +        }
 +        Page::Album(_) | Page::Playlist(_) => {
 +            let k = ((scroll_y - 210.0) / 60.0).clamp(0.0, 1.0);
@@ -4186,18 +4218,18 @@ index 288ad8c..d5a4093 100644
  
 diff --git a/src/ui/help.rs b/src/ui/help.rs
 new file mode 100644
-index 0000000..731bb36
+index 0000000..4e5e8b7
 --- /dev/null
 +++ b/src/ui/help.rs
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,137 @@
 +//! The keyboard shortcut help: press `?` and one glass card lists what the keys do. The keys
 +//! shown are the ones in use (Settings › Keyboard shortcuts changes them), so it never
 +//! disagrees with the app.
 +
-+use egui::{Align2, Color32, Margin, Stroke, Ui, pos2, vec2};
++use egui::{Align2, Color32, Margin, Rect, Stroke, Ui, pos2, vec2};
 +
 +use super::keys::Cmd;
-+use super::{App, pages};
++use super::{App, pages, widgets};
 +use crate::theme;
 +
 +/// What the card lists, in groups. Every command stands in exactly one of them.
@@ -4207,11 +4239,28 @@ index 0000000..731bb36
 +    ("Now playing", &[Cmd::Lyrics, Cmd::Queue, Cmd::Fullscreen, Cmd::Video, Cmd::MiniPlayer, Cmd::ClockMode]),
 +];
 +
-+/// One row: its name on the left, its keycaps on the right.
-+fn row(ui: &mut Ui, label: &str, caps: &[String]) {
++/// Gap between a name and its keycaps, from the end of the longest name in the column.
++const KEY_GAP: f32 = 20.0;
++
++/// How wide a row's keycaps are with the "+" between them.
++fn caps_width(ui: &Ui, caps: &[String]) -> f32 {
++    let plus = widgets::galley(ui, "+", theme::regular(13.0), theme::text_dim(), 50.0).size().x;
++    let keys: f32 = caps.iter().map(|k| pages::keycap_width(ui, k)).sum();
++    // Each "+" has 6 px either side.
++    keys + caps.len().saturating_sub(1) as f32 * (plus + 12.0)
++}
++
++/// The widest name in these groups.
++fn label_width(ui: &Ui, groups: &[(&str, Vec<(String, Vec<String>)>)]) -> f32 {
++    groups.iter().flat_map(|(_, rows)| rows.iter()).map(|(label, _)| widgets::galley(ui, label, theme::regular(13.5), theme::text(), 600.0).size().x).fold(0.0, f32::max)
++}
++
++/// One row: its name on the left, its keycaps just after the names' column (not out at the far
++/// edge, where they ended up next to the other column's words).
++fn row(ui: &mut Ui, label: &str, caps: &[String], label_w: f32) {
 +    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::hover());
 +    ui.painter().text(pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, label, theme::regular(13.5), theme::text());
-+    let mut x = rect.right();
++    let mut x = rect.left() + label_w + KEY_GAP + caps_width(ui, caps);
 +    for (j, k) in caps.iter().enumerate().rev() {
 +        x = pages::keycap(ui, pos2(x, rect.center().y), k) - 6.0;
 +        if j > 0 {
@@ -4222,12 +4271,12 @@ index 0000000..731bb36
 +}
 +
 +/// A group's small heading, then its rows.
-+fn group(ui: &mut Ui, title: &str, rows: &[(String, Vec<String>)]) {
++fn group(ui: &mut Ui, title: &str, rows: &[(String, Vec<String>)], label_w: f32) {
 +    ui.add_space(6.0);
 +    ui.label(egui::RichText::new(title.to_uppercase()).font(theme::semibold(11.5)).color(theme::text_dim()));
 +    ui.add_space(4.0);
 +    for (label, caps) in rows {
-+        row(ui, label, caps);
++        row(ui, label, caps, label_w);
 +    }
 +}
 +
@@ -4253,33 +4302,47 @@ index 0000000..731bb36
 +        let w = 680.0_f32.min(screen.width() - 48.0);
 +        ui.set_width(w);
 +        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
++        let card_top = ui.cursor().min;
 +        egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 24, bottom: 22 }).show(ui, |ui| {
 +            ui.label(egui::RichText::new("Keyboard shortcuts").font(theme::bold(24.0)).color(theme::text()));
 +            ui.add_space(6.0);
-+            ui.label(egui::RichText::new("Press ? (or just the / key) any time to open this. Change a key in Settings › Keyboard shortcuts.").font(theme::regular(13.0)).color(theme::text_dim()));
++            ui.label(egui::RichText::new("Press ? (or just the / key) any time to open or close this; a click anywhere closes it too. Change a key in Settings › Keyboard shortcuts.").font(theme::regular(13.0)).color(theme::text_dim()));
 +            ui.add_space(10.0);
 +            let max_h = (screen.height() - 220.0).clamp(160.0, 520.0);
 +            egui::ScrollArea::vertical().id_salt("shortcut-help-scroll").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
 +                if w >= 560.0 {
 +                    // Two columns: playback and navigation on the left, the player and help on the right.
 +                    let (left, right) = groups.split_at(2);
++                    let (lw_left, lw_right) = (label_width(ui, left), label_width(ui, right));
 +                    ui.columns(2, |cols| {
 +                        for (title, rows) in left {
-+                            group(&mut cols[0], title, rows);
++                            group(&mut cols[0], title, rows, lw_left);
 +                        }
 +                        for (title, rows) in right {
-+                            group(&mut cols[1], title, rows);
++                            group(&mut cols[1], title, rows, lw_right);
 +                        }
 +                    });
 +                } else {
++                    let lw = label_width(ui, &groups);
 +                    for (title, rows) in &groups {
-+                        group(ui, title, rows);
++                        group(ui, title, rows, lw);
 +                    }
 +                }
 +            });
 +        });
++        // A small close mark at the card's top right.
++        let at = pos2(card_top.x + w - 30.0, card_top.y + 38.0);
++        let r = Rect::from_center_size(at, vec2(30.0, 30.0));
++        let resp = ui.interact(r, egui::Id::new("shortcut-help-close"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Close");
++        let hot = theme::anim_bool(ui.ctx(), "shortcut-help-close-h", resp.hovered(), 0.12);
++        if hot > 0.0 {
++            ui.painter().circle_filled(at, 15.0, theme::glass(0.10 * hot));
++        }
++        widgets::icon_at(ui, at, theme::icon::X, 15.0, theme::lerp_color(theme::text_dim(), theme::text(), hot));
 +    });
-+    if modal.should_close() {
++    // Closes on Esc, on a click anywhere (the card, outside it, its own mark), and on ? or / again
++    // (see `App::shortcuts`).
++    if modal.should_close() || ctx.input(|i| i.pointer.any_click()) {
 +        app.help_open = false;
 +    }
 +}
@@ -4298,10 +4361,10 @@ index 0000000..731bb36
 +}
 diff --git a/src/ui/hero.rs b/src/ui/hero.rs
 new file mode 100644
-index 0000000..e1e0a64
+index 0000000..6aea234
 --- /dev/null
 +++ b/src/ui/hero.rs
-@@ -0,0 +1,654 @@
+@@ -0,0 +1,656 @@
 +//! Home's lead carousel, after Mochy Music's home header.
 +//!
 +//! By default each slide stands on the same soft multi-colour gradient as the player (nine colours
@@ -4761,7 +4824,9 @@ index 0000000..e1e0a64
 +    let (hh, mm, wd, dd, mo) = fx::local_clock();
 +    let name = who(app);
 +    let title = if name.is_empty() { fx::greeting(hh).to_owned() } else { format!("{}, {}", fx::greeting(hh), name) };
-+    ui.painter().text(pos2(greet.left() + 2.0, greet.top() + 6.0), Align2::LEFT_TOP, &title, theme::bold(34.0), theme::text());
++    // The title itself is drawn by `fx::pinned_head`, over the scroll, so that it can stay at the
++    // top and turn into the word "Home" as the page scrolls; it is told where it would sit here.
++    ctx.data_mut(|d| d.insert_temp(egui::Id::new("home-greet"), (title.clone(), greet.left() + 2.0, greet.top() + 6.0, ctx.cumulative_pass_nr())));
 +    let when = format!("{}, {} {} · {}", fx::DAYS[wd % 7], fx::MONTHS[(mo as usize).saturating_sub(1).min(11)], dd, fx::clock_text(hh, mm));
 +    let when_r = ui.painter().text(pos2(greet.left() + 3.0, greet.top() + 50.0), Align2::LEFT_TOP, when, theme::semibold(14.0), theme::text_dim());
 +    if name.is_empty() {
@@ -5318,7 +5383,7 @@ index 249fb6f..adb0eef 100644
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9..b952f68 100644
+index 252e6b9..cd8a3cd 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
 @@ -9,7 +9,11 @@ mod backdrop;
@@ -5333,15 +5398,18 @@ index 252e6b9..b952f68 100644
  mod integrations;
  mod jam;
  mod karaoke;
-@@ -25,6 +29,8 @@ mod playback;
+@@ -25,8 +29,10 @@ mod playback;
  mod queue;
  mod responses;
  mod shell;
 +mod stats;
 +mod tabbar;
  mod titlebar;
- pub use titlebar::{custom as custom_titlebar, set_hwnd as set_titlebar_hwnd};
+-pub use titlebar::{custom as custom_titlebar, set_hwnd as set_titlebar_hwnd};
++pub use titlebar::{custom as custom_titlebar, preset_fix_flicker, set_hwnd as set_titlebar_hwnd};
  mod transfer;
+ mod widgets;
+ 
 @@ -63,6 +69,8 @@ pub enum Page {
      Library(LibTab),
      Search(String),
@@ -5463,7 +5531,7 @@ index 252e6b9..b952f68 100644
      /// Spotify's Canvas setting, and the clip it found for the song playing.
      show_canvas: bool,
      /// The two lines already sung stay above the one being sung (am-lyrics' own sheet).
-@@ -1068,9 +1152,16 @@ pub struct App {
+@@ -1068,9 +1152,18 @@ pub struct App {
      updater: Option<crate::update::Updater>,
      /// When the last automatic update check ran (app time, s).
      update_checked: Option<f64>,
@@ -5472,6 +5540,8 @@ index 252e6b9..b952f68 100644
 +    update_announced: Option<String>,
 +    /// "Update now" was pressed before the download finished: restart when it has.
 +    restart_when_ready: bool,
++    /// The update's dialog was minimized: the download goes on in a small card at the bottom right.
++    update_mini: bool,
      /// Release notes dialog (update ready, or "See all notes").
      notes_dialog: Option<notes::NotesDialog>,
 +    /// Settings' version history (the last few releases' notes) is open.
@@ -5481,7 +5551,7 @@ index 252e6b9..b952f68 100644
      /// Version whose "Updated to" card is showing, on the first launch after an update.
      whats_new: Option<String>,
      /// The user picked "Restart to update": install on exit, then relaunch.
-@@ -1181,7 +1272,7 @@ impl App {
+@@ -1181,7 +1274,7 @@ impl App {
      ) -> Self {
          let get = |k: &str| storage.and_then(|s| s.get_string(k));
          // Dev hook: YTM_FONT=<font name> tries a font without saving it.
@@ -5490,20 +5560,21 @@ index 252e6b9..b952f68 100644
          let app_icon = crate::appicon::load(backend.data_dir());
          let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
          // Isolated dev profiles must not rewrite the user's Start menu shortcut.
-@@ -1334,8 +1425,11 @@ impl App {
+@@ -1334,8 +1427,12 @@ impl App {
              jam_device: String::new(),
              jam_open: false,
              update_checked: None,
 -            update_announced: false,
 +            update_announced: None,
 +            restart_when_ready: false,
++            update_mini: false,
              notes_dialog: None,
 +            history_open: false,
 +            help_open: false,
              // First launch of a newer version than last time: show what changed.
              // YTM_WHATS_NEW=1 shows the card for this version regardless.
              whats_new: {
-@@ -1356,6 +1450,7 @@ impl App {
+@@ -1356,6 +1453,7 @@ impl App {
              media_cover: Default::default(),
              radio_pending: false,
              seek_drag: None,
@@ -5511,7 +5582,7 @@ index 252e6b9..b952f68 100644
              art_key: None,
              frost_art: None,
              page_art: None,
-@@ -1387,15 +1482,48 @@ impl App {
+@@ -1387,15 +1485,48 @@ impl App {
              disable_direct_stream,
              background_art: None,
              art_changed: -10.0,
@@ -5562,7 +5633,7 @@ index 252e6b9..b952f68 100644
              animated_artwork: get("animated_artwork").is_some_and(|v| v == "1"),
              show_best_part: get("show_best_part").is_none_or(|v| v == "1"),
              show_volume: get("show_volume").is_none_or(|v| v == "1"),
-@@ -1431,6 +1559,7 @@ impl App {
+@@ -1431,6 +1562,7 @@ impl App {
              wheel_pending: egui::Vec2::ZERO,
              wheel_mods: egui::Modifiers::NONE,
              np_open: false,
@@ -5570,7 +5641,7 @@ index 252e6b9..b952f68 100644
              np_tab: if get("np_art").is_some_and(|v| v == "1") { NpTab::Art } else { NpTab::Lyrics },
              queue_open: false,
              lyrics_open: false,
-@@ -1438,6 +1567,7 @@ impl App {
+@@ -1438,6 +1570,7 @@ impl App {
              fullscreen: false,
              video_on: false,
              video: Default::default(),
@@ -5578,7 +5649,7 @@ index 252e6b9..b952f68 100644
              // Off unless asked for: a clip comes from Spotify, so the listener opts in.
              show_canvas: get("show_canvas").is_some_and(|v| v == "1"),
              show_past_lines: get("show_past_lines").is_none_or(|v| v == "1"),
-@@ -1600,6 +1730,213 @@ impl App {
+@@ -1600,6 +1733,213 @@ impl App {
          }
      }
  
@@ -5792,7 +5863,7 @@ index 252e6b9..b952f68 100644
      fn nav_forward(&mut self) {
          if let Some(p) = self.forward.pop() {
              self.apple.clear();
-@@ -1702,6 +2039,19 @@ impl App {
+@@ -1702,6 +2042,19 @@ impl App {
          }
      }
  
@@ -5812,7 +5883,7 @@ index 252e6b9..b952f68 100644
      /// Apple's shelves for one of its browse pages, asked once per visit: `path` is
      /// Apple's own (`gb/new`, `gb/search`), so each page keeps its storefront.
      fn ask_apple_feed(&mut self, path: &str) {
-@@ -1817,7 +2167,7 @@ impl App {
+@@ -1817,7 +2170,7 @@ impl App {
          // With the icon tint off, a preset that borrows the cover's colour keeps the app's
          // own red instead; a preset that names its own colour is untouched by the switch.
          let untinted = !self.icon_tint && self.look().accent == "cover";
@@ -5821,7 +5892,7 @@ index 252e6b9..b952f68 100644
          if theme::light() {
              // A pale cover colour would barely show on light pages: deepen it.
              let luma = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-@@ -1828,8 +2178,8 @@ impl App {
+@@ -1828,8 +2181,8 @@ impl App {
          c
      }
  
@@ -5832,7 +5903,7 @@ index 252e6b9..b952f68 100644
      fn light_pages(&self, ctx: &egui::Context) -> bool {
          self.look().id == crate::preset::DEFAULT_ID && self.appearance.is_light(ctx)
      }
-@@ -1911,6 +2261,13 @@ impl App {
+@@ -1911,6 +2264,13 @@ impl App {
      }
  
      pub(crate) fn run_logic(&mut self, ctx: &egui::Context, now: f64, has_window: bool) {
@@ -5846,7 +5917,7 @@ index 252e6b9..b952f68 100644
          let links = crate::deeplink::take();
          let reveal = crate::deeplink::take_show() || !links.is_empty();
          self.tray_window(ctx, reveal);
-@@ -1929,6 +2286,16 @@ impl App {
+@@ -1929,6 +2289,16 @@ impl App {
              m.set_playing(playing);
          }
          self.request_lyric_extras();
@@ -5863,7 +5934,7 @@ index 252e6b9..b952f68 100644
          // Upload: files from the picker, or dropped onto the window.
          let mut files = self.picked_uploads.lock().unwrap().take().unwrap_or_default();
          files.extend(ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
-@@ -1989,6 +2356,7 @@ impl App {
+@@ -1989,6 +2359,7 @@ impl App {
          }
          if has_window {
              fit_window_to_monitor(ctx);
@@ -5871,7 +5942,7 @@ index 252e6b9..b952f68 100644
          }
          // Dev hook: YTM_MINI=<secs>[,<secs>…] switches between the mini player and the
          // full window at those times (YTM_MINI=1: the mini player after a second).
-@@ -2040,20 +2408,45 @@ impl App {
+@@ -2040,20 +2411,45 @@ impl App {
                  ctx.request_repaint_after(Duration::from_millis(250));
              }
          } else if self.np_open && playing && !self.mini.busy() {
@@ -5919,7 +5990,7 @@ index 252e6b9..b952f68 100644
          self.run_logic(ctx, ctx.input(|i| i.time), true);
      }
  
-@@ -2066,6 +2459,10 @@ impl eframe::App for App {
+@@ -2066,6 +2462,10 @@ impl eframe::App for App {
          let now = ctx.input(|i| i.time);
          let screen = ctx.content_rect();
  
@@ -5930,7 +6001,7 @@ index 252e6b9..b952f68 100644
          self.sync_look();
          let look = self.look();
          // Now playing is dark; once it's most of the way up, so is the player bar under it.
-@@ -2096,7 +2493,9 @@ impl eframe::App for App {
+@@ -2096,7 +2496,9 @@ impl eframe::App for App {
          if dev_var("YTM_FULLSCREEN").and_then(|v| v.parse::<f64>().ok()).is_some_and(|t| now >= t) && !self.fullscreen {
              self.set_fullscreen(&ctx, true);
          }
@@ -5941,7 +6012,7 @@ index 252e6b9..b952f68 100644
          theme::set_mode(&ctx, light);
          if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
              self.apply_chrome(&ctx);
-@@ -2106,7 +2505,6 @@ impl eframe::App for App {
+@@ -2106,7 +2508,6 @@ impl eframe::App for App {
          // The full-screen player always keeps the sung lines: its sheet is the whole
          // picture, and the setting only trims the panels.
          ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lyrics-past"), self.show_past_lines || self.fullscreen));
@@ -5949,7 +6020,7 @@ index 252e6b9..b952f68 100644
          // Once now playing has slid all the way up it hides everything but the player
          // bar, so the pages and the full-screen background under it aren't drawn.
          let covered = !self.fullscreen && np >= 1.0;
-@@ -2140,32 +2538,16 @@ impl eframe::App for App {
+@@ -2140,32 +2541,16 @@ impl eframe::App for App {
                  .exact_size(self.bar_height())
                  .frame(egui::Frame::new())
                  .show_separator_line(false)
@@ -5990,7 +6061,7 @@ index 252e6b9..b952f68 100644
              let section = ui.available_rect_before_wrap();
              let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
              if q > 0.01 {
-@@ -2173,7 +2555,7 @@ impl eframe::App for App {
+@@ -2173,7 +2558,7 @@ impl eframe::App for App {
                      .exact_size(380.0 * q)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -5999,7 +6070,7 @@ index 252e6b9..b952f68 100644
              }
              // The words of the song being played, beside the page: opening the lyrics
              // leaves what you were looking at where it was.
-@@ -2183,16 +2565,18 @@ impl eframe::App for App {
+@@ -2183,16 +2568,18 @@ impl eframe::App for App {
                      .exact_size(380.0 * l)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -6021,7 +6092,7 @@ index 252e6b9..b952f68 100644
                      bottom: 0,
                  }))
                  .show(ui, |ui| {
-@@ -2208,9 +2592,17 @@ impl eframe::App for App {
+@@ -2208,9 +2595,17 @@ impl eframe::App for App {
                  .order(egui::Order::Middle)
                  .show(&ctx, |ui| {
                      ui.scope_builder(egui::UiBuilder::new().max_rect(strip).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
@@ -6039,10 +6110,11 @@ index 252e6b9..b952f68 100644
          }
          if np > 0.001 {
              let pages = theme::set_mode(&ctx, false);
-@@ -2221,17 +2613,30 @@ impl eframe::App for App {
+@@ -2221,17 +2616,31 @@ impl eframe::App for App {
          lyrics_share::show(&ctx, &mut self.lyrics_share);
          notes::card(self, &ctx);
          notes::dialog(self, &ctx);
++        notes::mini(self, &ctx);
 +        notes::history(self, &ctx);
 +        help::show(self, &ctx);
          if let Some(url) = self.share_pending.take() { ctx.copy_text(url); }
@@ -6071,7 +6143,7 @@ index 252e6b9..b952f68 100644
  
          if dev_var("YTM_THEME_TOUR").is_some() {
              self.theme_tour(&ctx, now);
-@@ -2392,7 +2797,27 @@ impl eframe::App for App {
+@@ -2392,7 +2801,27 @@ impl eframe::App for App {
              storage.set_string("font", theme::font_choice());
          }
          storage.set_string("anim_bg", b(self.anim_bg));
@@ -6099,7 +6171,7 @@ index 252e6b9..b952f68 100644
          storage.set_string("reactive_bg", b(self.reactive_bg));
          storage.set_string("disable_blur", b(self.disable_blur));
          storage.set_string("animated_artwork", b(self.animated_artwork));
-@@ -2543,6 +2968,112 @@ struct PlayingAs {
+@@ -2543,6 +2972,112 @@ struct PlayingAs {
  }
  
  
@@ -6212,7 +6284,7 @@ index 252e6b9..b952f68 100644
  /// A restored window size can exceed the monitor (e.g. saved after maximizing),
  /// leaving the player bar partly off-screen. Once at startup, maximize instead.
  fn fit_window_to_monitor(ctx: &egui::Context) {
-@@ -2639,7 +3170,7 @@ pub use crate::model::shuffle;
+@@ -2639,7 +3174,7 @@ pub use crate::model::shuffle;
  /// can't change while running, and the check touches the disk, so it runs once.
  fn updatable() -> bool {
      static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -6222,7 +6294,7 @@ index 252e6b9..b952f68 100644
  
  pub fn fmt_time(secs: u32) -> String {
 diff --git a/src/ui/notes.rs b/src/ui/notes.rs
-index f0c14b8..6b293fb 100644
+index f0c14b8..2211213 100644
 --- a/src/ui/notes.rs
 +++ b/src/ui/notes.rs
 @@ -3,7 +3,7 @@
@@ -6287,7 +6359,7 @@ index f0c14b8..6b293fb 100644
 +    let available = matches!(live, Some(crate::update::State::Available { .. }));
 +    let downloading = matches!(live, Some(crate::update::State::Downloading { .. }));
 +    let queued = app.restart_when_ready;
-+    let (mut close, mut update_now) = (false, false);
++    let (mut close, mut update_now, mut minimize) = (false, false, false);
      let accent = app.accent_color();
      let modal = egui::Modal::new(egui::Id::unique("release-notes")).frame(surface()).backdrop_color(theme::shade(0.55)).show(ctx, |ui| {
          let w = 540.0_f32.min(ctx.content_rect().width() - 48.0);
@@ -6335,7 +6407,7 @@ index f0c14b8..6b293fb 100644
              egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 18, bottom: 18 }).show(ui, |ui| {
                  match &body {
                      Some(md) => show(ui, &parse(md), 14.0),
-@@ -230,17 +289,35 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
+@@ -230,17 +289,44 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
          egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 16, bottom: 16 }).show(ui, |ui| {
              ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                  ui.spacing_mut().item_spacing.x = 10.0;
@@ -6349,9 +6421,14 @@ index f0c14b8..6b293fb 100644
                  } else {
                      close = widgets::pill(ui, "Close", None, true).clicked();
                  }
++                // While it downloads: get the dialog out of the way; the download goes on.
++                if d.ready && downloading {
++                    minimize = widgets::pill(ui, "Minimize", None, false).clicked();
++                }
              });
          });
      });
+-    if close || modal.should_close() {
 +    let mut restart = false;
 +    if update_now {
 +        match &live {
@@ -6367,16 +6444,79 @@ index f0c14b8..6b293fb 100644
 +            _ => {}
 +        }
 +    }
-     if close || modal.should_close() {
++    if minimize {
++        // Not restarting by itself while the app is in use: the small card offers Restart when it's here.
++        app.notes_dialog = None;
++        app.restart_when_ready = false;
++        app.update_mini = true;
++    } else if close || modal.should_close() {
          app.notes_dialog = None;
 +        app.restart_when_ready = false;
      }
      if restart {
          app.notes_dialog = None;
-@@ -248,6 +325,108 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
+@@ -248,6 +334,166 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
      }
  }
  
++/// The minimized update: a small card at the bottom right with the download's bar (and Restart
++/// once it's here), so the app can be used meanwhile. The expand mark brings the dialog back.
++pub fn mini(app: &mut App, ctx: &egui::Context) {
++    if !app.update_mini {
++        return;
++    }
++    let live = app.updater.as_ref().map(|u| u.state());
++    let version = match &live {
++        Some(crate::update::State::Downloading { version, .. }) | Some(crate::update::State::Ready { version, .. }) => version.clone(),
++        // Failed, up to date, or gone: nothing left to show.
++        _ => {
++            app.update_mini = false;
++            return;
++        }
++    };
++    let accent = app.accent_color();
++    let screen = ctx.content_rect();
++    let (mut expand, mut restart, mut later) = (false, false, false);
++    egui::Area::new(egui::Id::new("update-mini"))
++        .order(egui::Order::Foreground)
++        .pivot(egui::Align2::RIGHT_BOTTOM)
++        // Above the player bar, at the right.
++        .fixed_pos(egui::pos2(screen.right() - 20.0, screen.bottom() - 112.0))
++        .show(ctx, |ui| {
++            surface().inner_margin(Margin::symmetric(16, 14)).show(ui, |ui| {
++                ui.set_width(268.0);
++                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
++                let title = if matches!(live, Some(crate::update::State::Ready { .. })) { format!("Seven {version} is ready") } else { format!("Updating to Seven {version}") };
++                let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), egui::Sense::hover());
++                ui.painter().text(egui::pos2(head.left(), head.center().y), egui::Align2::LEFT_CENTER, title, theme::semibold(13.5), theme::text());
++                let spot = Rect::from_center_size(egui::pos2(head.right() - 9.0, head.center().y), vec2(22.0, 22.0));
++                let resp = ui.interact(spot, egui::Id::new("update-mini-expand"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Show details");
++                widgets::icon_at(ui, spot.center(), icon::EXPAND, 14.0, if resp.hovered() { theme::text() } else { theme::text_dim() });
++                expand = resp.clicked();
++                ui.add_space(10.0);
++                match &live {
++                    Some(crate::update::State::Downloading { got, total, .. }) => download_bar(ui, *got, *total, accent),
++                    _ => {
++                        ui.horizontal(|ui| {
++                            ui.spacing_mut().item_spacing.x = 8.0;
++                            restart = widgets::pill(ui, "Restart", None, true).clicked();
++                            later = widgets::pill(ui, "Later", None, false).clicked();
++                        });
++                    }
++                }
++            });
++        });
++    if expand {
++        app.update_mini = false;
++        app.notes_dialog = Some(NotesDialog { version, ready: true });
++    } else if restart {
++        app.update_mini = false;
++        app.restart_to_update(ctx);
++    } else if later {
++        app.update_mini = false;
++    }
++}
++
 +/// Settings' version history: the notes of the last few releases in one scrolling card,
 +/// newest first, with the version that's running marked.
 +pub fn history(app: &mut App, ctx: &egui::Context) {
@@ -7964,7 +8104,7 @@ index 0000000..7b26eb6
 +    }
 +}
 diff --git a/src/ui/pages.rs b/src/ui/pages.rs
-index 899a3c7..39148de 100644
+index 899a3c7..8c0f0eb 100644
 --- a/src/ui/pages.rs
 +++ b/src/ui/pages.rs
 @@ -65,18 +65,44 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
@@ -9002,9 +9142,15 @@ index 899a3c7..39148de 100644
  pub(super) fn settings_card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
      if !settings_group_shown(ui) {
          return;
-@@ -4138,7 +4769,7 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
+@@ -4137,8 +4768,13 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
+     resp
  }
  
++/// How wide `keycap` draws this key.
++pub(super) fn keycap_width(ui: &Ui, key: &str) -> f32 {
++    (widgets::galley(ui, key, theme::semibold(12.5), theme::text(), 200.0).size().x + 18.0).max(30.0)
++}
++
  /// Draw a key cap whose right edge is at `right`; returns its left edge.
 -fn keycap(ui: &Ui, right: egui::Pos2, key: &str) -> f32 {
 +pub(super) fn keycap(ui: &Ui, right: egui::Pos2, key: &str) -> f32 {
@@ -10431,7 +10577,7 @@ index 0000000..1859bdc
 +    }
 +}
 diff --git a/src/ui/titlebar.rs b/src/ui/titlebar.rs
-index c5555a8..600e817 100644
+index c5555a8..4a17654 100644
 --- a/src/ui/titlebar.rs
 +++ b/src/ui/titlebar.rs
 @@ -112,11 +112,20 @@ pub fn drag_strip(ui: &Ui, rect: Rect, id: &str, avoid: &[Rect]) -> egui::Respon
@@ -10467,7 +10613,7 @@ index c5555a8..600e817 100644
                  ctx.send_viewport_cmd(match kind {
                      Kind::Minimize => ViewportCommand::Minimized(true),
                      Kind::Maximize => ViewportCommand::Maximized(true),
-@@ -256,20 +266,87 @@ pub fn set_hwnd(hwnd: *mut std::ffi::c_void) {
+@@ -256,20 +266,95 @@ pub fn set_hwnd(hwnd: *mut std::ffi::c_void) {
      }
  }
  
@@ -10477,6 +10623,14 @@ index c5555a8..600e817 100644
 +/// screen, which stops the flash on the Win key, Alt+Tab and the media keys but costs frame
 +/// rate on some PCs. Off (the default) leaves the window exactly the work area. Called every
 +/// frame; does the work only when the value changes.
++/// Sets Fix flicker from the saved settings before the window exists, with no resize: the very
++/// first layout Windows asks for then already has the right size. Without this the flag is only
++/// copied from the settings on the first frame, after the window has opened maximized without the
++/// extra pixel, and the correction resizes the window at once (a stall, then a blink).
++pub fn preset_fix_flicker(on: bool) {
++    FIX_FLICKER.store(on, std::sync::atomic::Ordering::Relaxed);
++}
++
 +pub fn set_fix_flicker(on: bool) {
 +    use std::sync::atomic::Ordering;
 +    if FIX_FLICKER.swap(on, Ordering::Relaxed) != on {
@@ -10557,7 +10711,7 @@ index c5555a8..600e817 100644
          let hwnd = HWND(hwnd);
          // SAFETY: the app's own window, on the thread that made it (still hidden: eframe
          // shows it after the first frame); the subclass lives as long as the window.
-@@ -294,6 +371,15 @@ mod frame {
+@@ -294,6 +379,15 @@ mod frame {
                  &corner as *const DWM_WINDOW_CORNER_PREFERENCE as *const _,
                  std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
              );
@@ -10573,7 +10727,7 @@ index c5555a8..600e817 100644
              // Have Windows ask for the window's areas again.
              let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
          }
-@@ -310,12 +396,49 @@ mod frame {
+@@ -310,12 +404,49 @@ mod frame {
                  let _ = DefSubclassProc(hwnd, msg, wparam, lparam);
                  return LRESULT(0);
              }
