@@ -1,5 +1,10 @@
 ## What's new
 
+- **Playlists saved in the app look like account playlists:** the page now has the same cover glow, big title, round Shuffle / Play / Search / More buttons, search box and song list as a playlist from your YouTube Music account. Import to YouTube Music and Delete are in its More menu.
+- **Importing to YouTube Music no longer ends on an error page:** Seven now waits until the new playlist can be opened, shows **Import successful**, and takes you straight to the playlist in your account. The "Loading playlist failed: the service returned an empty playlist" message is gone.
+- **Contact in About Seven:** the email address music@sevenboy.my.id is added, with a line above the contacts for bug reports and suggestions.
+- **Tidier welcome:** the logo, "Welcome to" and "Seven" no longer touch each other, and the first-launch card now uses the same grey, corners and shadow as the other dialogs, with no outline.
+- **No more "Picked up ... from your other device" message:** a song you left off on another device is still ready in the player, silently.
 - **Carousel fix:** while the Home carousel slides (by itself or by hand), the hard box line along its bottom edge is gone. The card now fades into the page the same way it does when it's still.
 - **Lyrics and Up next stack again, like the original:** press **L** for the lyrics, then **Q** for Up next (or the other way round), and both stay open side by side. Neither closes the other any more, and the odd glitch when pressing Q with the lyrics open is gone. The two buttons on the player bar work the same way.
 - The side drawers (Lyrics, Up next) no longer smear their text across the page while they slide open or shut; their content now stays put at full width and is clipped to the drawer.
