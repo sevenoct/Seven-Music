@@ -2629,6 +2629,170 @@ index 00222bc..2787b9c 100644
                  }
                  anyhow::bail!("the addon refused the request (sign-in required)");
              }
+diff --git a/src/localpl.rs b/src/localpl.rs
+new file mode 100644
+index 0000000..5a56854
+--- /dev/null
++++ b/src/localpl.rs
+@@ -0,0 +1,158 @@
++//! Playlists kept inside Seven, on this device, with no account: what a Spotify transfer
++//! makes when nobody is signed in to YouTube Music (or when the listener would rather keep
++//! the list here). They are plain lists of songs, saved as one JSON file in the data
++//! folder, and play like any other list: each song streams from YouTube Music by its id.
++
++use std::path::{Path, PathBuf};
++use std::sync::{Arc, LazyLock, Mutex};
++
++use crate::model::Track;
++
++/// The file inside the data folder.
++const FILE: &str = "local_playlists.json";
++
++#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
++pub struct LocalPlaylist {
++    /// Unique and stable: `Page::LocalPlaylist` points at it.
++    pub id: String,
++    pub name: String,
++    pub tracks: Vec<Track>,
++    /// Unix seconds.
++    #[serde(default)]
++    pub created: u64,
++}
++
++#[derive(Default)]
++struct Store {
++    path: Option<PathBuf>,
++    lists: Arc<Vec<LocalPlaylist>>,
++}
++
++static STORE: LazyLock<Mutex<Store>> = LazyLock::new(|| Mutex::new(Store::default()));
++
++/// A poisoned lock only means some other thread panicked; the list itself is still whole.
++fn store() -> std::sync::MutexGuard<'static, Store> {
++    STORE.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++/// Reads the saved playlists. Called once at start-up with the data folder.
++pub fn init(data_dir: &Path) {
++    let path = data_dir.join(FILE);
++    let lists: Vec<LocalPlaylist> = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
++    let mut s = store();
++    s.path = Some(path);
++    s.lists = Arc::new(lists);
++}
++
++/// Whether a playlist id is one of these (YouTube Music's ids never start this way).
++pub fn is_local(id: &str) -> bool {
++    id.starts_with("local-")
++}
++
++/// Every playlist, newest first. Cheap to call every frame: it is a shared pointer.
++pub fn all() -> Arc<Vec<LocalPlaylist>> {
++    store().lists.clone()
++}
++
++pub fn get(id: &str) -> Option<LocalPlaylist> {
++    store().lists.iter().find(|p| p.id == id).cloned()
++}
++
++/// Makes a playlist and returns its id. An empty name becomes "Playlist".
++pub fn create(name: &str, tracks: Vec<Track>) -> String {
++    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
++    let mut s = store();
++    // Seconds are not unique enough when two are made at once; the count settles it.
++    let mut id = format!("local-{:x}", now.as_millis());
++    while s.lists.iter().any(|p| p.id == id) {
++        id.push('x');
++    }
++    let name = name.trim();
++    let list = LocalPlaylist { id: id.clone(), name: if name.is_empty() { "Playlist".to_owned() } else { name.to_owned() }, tracks, created: now.as_secs() };
++    let mut lists = vec![list];
++    lists.extend(s.lists.iter().cloned());
++    s.lists = Arc::new(lists);
++    write(&s);
++    id
++}
++
++pub fn rename(id: &str, name: &str) {
++    let name = name.trim();
++    if name.is_empty() {
++        return;
++    }
++    let mut s = store();
++    let mut lists = (*s.lists).clone();
++    let Some(at) = lists.iter().position(|p| p.id == id) else { return };
++    lists[at].name = name.to_owned();
++    s.lists = Arc::new(lists);
++    write(&s);
++}
++
++pub fn delete(id: &str) {
++    let mut s = store();
++    let lists: Vec<LocalPlaylist> = s.lists.iter().filter(|p| p.id != id).cloned().collect();
++    if lists.len() != s.lists.len() {
++        s.lists = Arc::new(lists);
++        write(&s);
++    }
++}
++
++/// Drops the song at this place in the list.
++pub fn remove_track(id: &str, index: usize) {
++    let mut s = store();
++    let mut lists = (*s.lists).clone();
++    let Some(at) = lists.iter().position(|p| p.id == id) else { return };
++    if index >= lists[at].tracks.len() {
++        return;
++    }
++    lists[at].tracks.remove(index);
++    s.lists = Arc::new(lists);
++    write(&s);
++}
++
++/// Written beside the real file and moved over it, so a crash half way never leaves a
++/// broken list behind.
++fn write(s: &Store) {
++    let Some(path) = &s.path else { return };
++    let Ok(json) = serde_json::to_string(&*s.lists) else { return };
++    let tmp = path.with_extension("json.tmp");
++    if std::fs::write(&tmp, json).is_ok() && std::fs::rename(&tmp, path).is_err() {
++        // Windows will not move over a file that exists on some setups: try the plain write.
++        let _ = std::fs::remove_file(&tmp);
++        if let Ok(json) = serde_json::to_string(&*s.lists) {
++            let _ = std::fs::write(path, json);
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn song(id: &str) -> Track {
++        Track { id: id.to_owned(), title: id.to_owned(), artists: Vec::new(), album: None, duration: None, thumbs: Vec::new(), track_nr: None, plays: None, music_video: false, episode: false }
++    }
++
++    #[test]
++    fn make_rename_remove_delete() {
++        let dir = std::env::temp_dir().join(format!("seven-localpl-{}", std::process::id()));
++        let _ = std::fs::create_dir_all(&dir);
++        init(&dir);
++        let a = create("  Road trip ", vec![song("a"), song("b"), song("c")]);
++        let b = create("", vec![song("d")]);
++        assert_ne!(a, b);
++        assert_eq!(all().len(), 2);
++        assert_eq!(get(&a).unwrap().name, "Road trip");
++        assert_eq!(get(&b).unwrap().name, "Playlist");
++        rename(&a, "Drive");
++        remove_track(&a, 1);
++        assert_eq!(get(&a).unwrap().tracks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["a", "c"]);
++        // Saved: a fresh start reads the same lists back.
++        init(&dir);
++        assert_eq!(get(&a).unwrap().name, "Drive");
++        delete(&b);
++        assert_eq!(all().len(), 1);
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++}
 diff --git a/src/login.rs b/src/login.rs
 index c100c60..b75dc27 100644
 --- a/src/login.rs
@@ -2643,7 +2807,7 @@ index c100c60..b75dc27 100644
          }
      }
 diff --git a/src/main.rs b/src/main.rs
-index 0cb1812..e886d77 100644
+index 0cb1812..c3e51cb 100644
 --- a/src/main.rs
 +++ b/src/main.rs
 @@ -16,6 +16,7 @@ mod child_process;
@@ -2654,7 +2818,15 @@ index 0cb1812..e886d77 100644
  mod deeplink;
  mod discord;
  mod dash;
-@@ -37,6 +38,7 @@ mod remux;
+@@ -26,6 +27,7 @@ mod jam;
+ mod innertube;
+ mod jsc;
+ mod lastfm;
++mod localpl;
+ mod login;
+ mod lyrics;
+ mod media;
+@@ -37,6 +39,7 @@ mod remux;
  mod shader;
  mod sponsorblock;
  mod stream;
@@ -2662,7 +2834,7 @@ index 0cb1812..e886d77 100644
  mod theme;
  mod transfer;
  mod translate;
-@@ -114,8 +116,8 @@ fn main() -> eframe::Result {
+@@ -114,8 +117,8 @@ fn main() -> eframe::Result {
      // taskbar, so automated test runs don't pop up over whatever the user is doing.
      let background = std::env::var_os("YTM_BACKGROUND").is_some();
      let mut viewport = egui::ViewportBuilder::default()
@@ -2673,7 +2845,7 @@ index 0cb1812..e886d77 100644
          .with_inner_size(DEFAULT_SIZE)
          .with_min_inner_size(MIN_SIZE)
          // Windows: the app draws its own title bar (see `ui::titlebar`).
-@@ -267,7 +269,7 @@ fn main() -> eframe::Result {
+@@ -267,7 +270,7 @@ fn main() -> eframe::Result {
      let run = tray::wayland::run(options, create_app);
      #[cfg(not(target_os = "linux"))]
      let run = eframe::run_native(
@@ -2682,7 +2854,7 @@ index 0cb1812..e886d77 100644
          options,
          Box::new(|cc| Ok(Box::new(create_app(cc)?))),
      );
-@@ -344,9 +346,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
+@@ -344,9 +347,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
      }
  }
  
@@ -2733,7 +2905,7 @@ index 0cb1812..e886d77 100644
      let mut builder = env_logger::Builder::from_env(
          // A test build can be made more talkative: YTM_DEFAULT_LOG=warn,bitchord=debug cargo build.
          env_logger::Env::default().default_filter_or(option_env!("YTM_DEFAULT_LOG").unwrap_or("warn,bitchord=info")),
-@@ -356,16 +397,44 @@ fn init_logging() {
+@@ -356,16 +398,44 @@ fn init_logging() {
          if let Ok(file) = std::fs::File::create(path) {
              builder.target(env_logger::Target::Pipe(Box::new(file)));
          }
@@ -2995,10 +3167,19 @@ index 499f222..86f90bf 100644
      for (w, fill) in [
          (&mut v.widgets.inactive, glass(0.08)),
 diff --git a/src/transfer/mod.rs b/src/transfer/mod.rs
-index 4980176..db2ec58 100644
+index 4980176..4b7267b 100644
 --- a/src/transfer/mod.rs
 +++ b/src/transfer/mod.rs
-@@ -677,7 +677,7 @@ impl Transfer {
+@@ -129,6 +129,8 @@ pub enum Dest {
+     Playlist(String),
+     /// The account's Liked Music.
+     Liked,
++    /// A playlist kept in Seven itself with this name: no account needed (`localpl`).
++    Local(String),
+ }
+ 
+ #[derive(Clone, PartialEq, Debug)]
+@@ -677,7 +679,7 @@ impl Transfer {
              }
              // The rest would go to another account or channel than the part done.
              if self.pinned.lock().unwrap().as_ref().is_some_and(|(api, epoch)| api.epoch() != *epoch) {
@@ -3007,16 +3188,22 @@ index 4980176..db2ec58 100644
              }
              if !self.with_job(|j| j.paused) {
                  return Ok(());
-@@ -687,7 +687,7 @@ impl Transfer {
+@@ -687,11 +689,12 @@ impl Transfer {
      }
  
      async fn run(&self, api: &Api) -> Result<()> {
 -        anyhow::ensure!(api.account().is_some(), "Sign in to YouTube Music first");
-+        anyhow::ensure!(api.account().is_some(), "Sign in first");
++        let dest = self.with_job(|j| j.dest.clone());
++        // A playlist kept in Seven needs no YouTube Music account: its searches are signed out.
++        anyhow::ensure!(api.account().is_some() || matches!(dest, Dest::Local(_)), "Sign in first");
          let source = self.with_job(|j| j.source.clone());
  
          // ---- read the Spotify side, or pick up saved progress (for the same destination)
-@@ -746,7 +746,7 @@ impl Transfer {
+-        let dest = self.with_job(|j| j.dest.clone());
+         match self.load_saved(&source).filter(|s| s.dest == dest) {
+             Some(s) => self.with_job(|j| {
+                 j.read = (s.tracks.len(), s.tracks.len());
+@@ -746,7 +749,7 @@ impl Transfer {
              }
          }
          let pending = self.with_job(|j| j.count(|r| *r == Search::Pending));
@@ -3025,16 +3212,40 @@ index 4980176..db2ec58 100644
  
          // ---- search the doubtful songs again, with videos, for the review
          let doubtful: Vec<usize> = self.with_job(|j| {
-@@ -823,7 +823,7 @@ impl Transfer {
-             let ids: Vec<String> = j.results.iter().filter_map(Search::track).filter(|t| seen.insert(t.id.clone())).map(|t| t.id.clone()).collect();
-             (ids, j.results.iter().filter(|r| r.track().is_some()).count(), j.dest.clone())
+@@ -815,15 +818,19 @@ impl Transfer {
+         // ---- add them
+         self.with_job(|j| j.phase = Phase::Saving);
+         self.wake();
+-        let (ids, picked, dest) = self.with_job(|j| {
++        let (ids, songs, picked, dest) = self.with_job(|j| {
+             if j.dest == Dest::Playlist(String::new()) {
+                 j.dest = Dest::Playlist(format!("{} from Spotify", j.name));
+             }
++            if j.dest == Dest::Local(String::new()) {
++                j.dest = Dest::Local(format!("{} from Spotify", j.name));
++            }
+             let mut seen = HashSet::new();
+-            let ids: Vec<String> = j.results.iter().filter_map(Search::track).filter(|t| seen.insert(t.id.clone())).map(|t| t.id.clone()).collect();
+-            (ids, j.results.iter().filter(|r| r.track().is_some()).count(), j.dest.clone())
++            let songs: Vec<YtTrack> = j.results.iter().filter_map(Search::track).filter(|t| seen.insert(t.id.clone())).cloned().collect();
++            let ids: Vec<String> = songs.iter().map(|t| t.id.clone()).collect();
++            (ids, songs, j.results.iter().filter(|r| r.track().is_some()).count(), j.dest.clone())
          });
 -        anyhow::ensure!(!ids.is_empty(), "None of the songs were found on YouTube Music");
 +        anyhow::ensure!(!ids.is_empty(), "None of the songs were found");
          let duplicates = picked - ids.len();
          // Dev hook: YTM_TRANSFER_DRY=1 does everything but add the songs.
          let dry = std::env::var_os("YTM_TRANSFER_DRY").is_some();
-@@ -865,7 +865,7 @@ impl Transfer {
+@@ -831,6 +838,8 @@ impl Transfer {
+             _ if dry => (Vec::new(), 0),
+             Dest::Playlist(title) => (self.create_playlists(api, title, &ids).await?, 0),
+             Dest::Liked => (Vec::new(), self.like_all(api, &ids).await?),
++            // Kept on this device: the list's id is what the finished page opens.
++            Dest::Local(title) => (vec![crate::localpl::create(title, songs)], 0),
+         };
+ 
+         let elapsed = self.with_job(|j| j.started.elapsed());
+@@ -865,7 +874,7 @@ impl Transfer {
                  Ok(Some((t, true))) => Search::Found(t),
                  Ok(Some((t, false))) => Search::Unsure(t),
                  Ok(None) => Search::Missing,
@@ -3043,7 +3254,7 @@ index 4980176..db2ec58 100644
                  Err(e) => {
                      log::debug!("transfer search: {e:#}");
                      failed += 1;
-@@ -1014,14 +1014,14 @@ impl Transfer {
+@@ -1014,14 +1023,14 @@ impl Transfer {
                  log::debug!("like {id}: no answer in {:?}; sending it again", crate::backend::LIKE_WAIT);
                  hung += 1;
                  if hung == 10 {
@@ -3060,6 +3271,29 @@ index 4980176..db2ec58 100644
                  Err(e) if tries < 4 => {
                      log::debug!("like {id}: {e:#}");
                      tokio::time::sleep(Duration::from_millis(800 * tries)).await;
+@@ -1115,6 +1124,11 @@ async fn search_song(api: &Api, t: &Track) -> Result<Option<(YtTrack, bool)>> {
+             Ok(found) => found,
+             // Refused even after retries: the account's search may still answer.
+             Err(e) => {
++                // With no account there is no signed-in search to fall back on: the song
++                // goes back to pending and is tried again.
++                if api.account().is_none() {
++                    return Err(e);
++                }
+                 log::debug!("transfer: signed-out search refused ({e:#}); searching signed in");
+                 ytm::search_tracks_signed_in(api, q, ytm::Filter::Songs).await?
+             }
+@@ -1143,7 +1157,9 @@ fn best(hits: &[YtTrack], t: &Track) -> Option<(YtTrack, bool)> {
+ /// What to offer for a doubtful song: the top songs, likeliest first, then videos.
+ async fn candidates(api: &Api, t: &Track) -> Result<Vec<(YtTrack, bool)>> {
+     let q = queries(t).swap_remove(0);
+-    let (songs, videos) = tokio::try_join!(ytm::search_tracks_signed_in(api, &q, ytm::Filter::Songs), ytm::search_tracks_signed_in(api, &q, ytm::Filter::Videos))?;
++    // As the account when there is one (it finds more); signed out otherwise.
++    let signed = api.account().is_some();
++    let (songs, videos) = tokio::try_join!(ytm::search_tracks(api, &q, ytm::Filter::Songs, signed), ytm::search_tracks(api, &q, ytm::Filter::Videos, signed))?;
+     let mut out: Vec<(YtTrack, bool)> = Vec::new();
+     for (hit, video) in songs.into_iter().take(5).map(|s| (s, false)).chain(videos.into_iter().take(3).map(|v| (v, true))) {
+         // The same song is often listed twice, from the album and a single.
 diff --git a/src/transfer/spotify.rs b/src/transfer/spotify.rs
 index 5327a2c..7b1e22c 100644
 --- a/src/transfer/spotify.rs
@@ -3264,10 +3498,33 @@ index 27d93cd..6ce3038 100644
          } else {
              self.toast(if ok.len() == 1 { "Uploading 1 song…".to_owned() } else { format!("Uploading {} songs…", ok.len()) });
 diff --git a/src/ui/actions.rs b/src/ui/actions.rs
-index f869295..1be7c2f 100644
+index f869295..5bec9a5 100644
 --- a/src/ui/actions.rs
 +++ b/src/ui/actions.rs
-@@ -83,14 +83,14 @@ impl App {
+@@ -54,6 +54,13 @@ impl App {
+             Action::TogglePlay => self.toggle(),
+             Action::TransferPick(t) => transfer::use_pick(self, t),
+             Action::BitPerfect(on) => self.set_bit_perfect(on),
++            // A playlist kept in Seven plays from its own songs: there is nothing to fetch.
++            Action::PlayCollection(Target::Playlist(id), shuffle) if crate::localpl::is_local(&id) => {
++                if let Some(pl) = crate::localpl::get(&id) {
++                    let tracks = pl.tracks;
++                    self.apply(if shuffle { Action::PlayShuffled(tracks) } else { Action::Play(tracks, 0) });
++                }
++            }
+             // Kept already: at once. A playlist that isn't starts with its first page.
+             Action::PlayCollection(Target::Album(id) | Target::Playlist(id), shuffle) if self.opened(&id).is_some() => self.play_opened(id, shuffle),
+             Action::PlayCollection(target, shuffle) => {
+@@ -73,6 +80,8 @@ impl App {
+                 }
+             }
+             Action::Open(Target::Album(id)) => self.go(Page::Album(id)),
++            // A playlist kept in Seven has no page on YouTube Music: it opens its own.
++            Action::Open(Target::Playlist(id)) if crate::localpl::is_local(&id) => self.go(Page::LocalPlaylist(id)),
+             Action::Open(Target::Playlist(id)) => self.go(Page::Playlist(id)),
+             Action::Open(Target::Artist(id)) => self.go(Page::Artist(id)),
+             // Apple's tiles name nothing YouTube Music knows. A release opens as Apple's
+@@ -83,14 +92,14 @@ impl App {
                  crate::model::AppleKind::Album | crate::model::AppleKind::Playlist => {
                      let Target::Apple { url, .. } = &t else { return };
                      if url.is_empty() {
@@ -3284,7 +3541,7 @@ index f869295..1be7c2f 100644
                      self.play_pending = Some((t.clone(), false));
                      self.backend.request(Req::PlayCollection { target: t });
                  }
-@@ -100,7 +100,7 @@ impl App {
+@@ -100,7 +109,7 @@ impl App {
                  if songs.is_empty() {
                      return;
                  }
@@ -3293,7 +3550,7 @@ index f869295..1be7c2f 100644
                  self.play_pending = Some((target.clone(), shuffle));
                  self.backend.request(Req::AppleSongs { target, songs });
              }
-@@ -145,11 +145,11 @@ impl App {
+@@ -145,11 +154,11 @@ impl App {
                  if self.np_open {
                      self.np_tab = NpTab::UpNext;
                  } else {
@@ -3306,7 +3563,7 @@ index f869295..1be7c2f 100644
                  self.seek_to(Duration::from_secs_f32(secs.max(0.0)));
                  self.lyric_view.resume();
                  self.sidebar_lyric_view.resume();
-@@ -188,6 +188,25 @@ impl App {
+@@ -188,6 +197,25 @@ impl App {
                  self.set_liked(std::slice::from_ref(&t), false);
                  self.backend.request(Req::Dislike(t.id));
              }
@@ -3332,7 +3589,7 @@ index f869295..1be7c2f 100644
              Action::Share(target) => {
                  self.share_pending = Some(share_url(&target));
                  self.toast("Link copied");
-@@ -238,7 +257,7 @@ impl App {
+@@ -238,7 +266,7 @@ impl App {
              }
              Action::RemoveFromPlaylist { playlist, items } => {
                  if items.is_empty() {
@@ -3341,7 +3598,7 @@ index f869295..1be7c2f 100644
                      return;
                  }
                  let Some(c) = self.current_collection().filter(|c| c.id == playlist && c.owned && !c.is_album) else { return };
-@@ -347,13 +366,24 @@ impl App {
+@@ -347,13 +375,24 @@ impl App {
      }
  
      /// The keyboard shortcuts, from the bindings in Settings › Keyboard shortcuts. A
@@ -3367,7 +3624,7 @@ index f869295..1be7c2f 100644
          let hits = keys::pressed(ctx, &self.keys);
          // The mouse's back and forward buttons: no keyboard binding covers them.
          let (mb, mf) = ctx.input(|i| (i.pointer.button_pressed(egui::PointerButton::Extra1), i.pointer.button_pressed(egui::PointerButton::Extra2)));
-@@ -370,8 +400,22 @@ impl App {
+@@ -370,8 +409,22 @@ impl App {
                      self.audio.set_volume(v);
                  }
                  keys::Cmd::Mute => shell::toggle_mute(self, ctx),
@@ -3392,7 +3649,7 @@ index f869295..1be7c2f 100644
                  keys::Cmd::Lyrics if !strip && self.current().is_some() => {
                      if nowplaying::lyrics_shown(self, ctx) {
                          self.np_tab = NpTab::Art;
-@@ -380,19 +424,20 @@ impl App {
+@@ -380,19 +433,20 @@ impl App {
                      } else if self.lyrics_open {
                          self.lyrics_open = false;
                      } else {
@@ -3418,7 +3675,7 @@ index f869295..1be7c2f 100644
                      }
                  }
                  keys::Cmd::Video if !strip && self.current().is_some() => {
-@@ -405,6 +450,7 @@ impl App {
+@@ -405,6 +459,7 @@ impl App {
                      }
                  }
                  keys::Cmd::Fullscreen if !strip && self.np_open => self.set_fullscreen(ctx, !self.fullscreen),
@@ -3426,7 +3683,7 @@ index f869295..1be7c2f 100644
                  keys::Cmd::Back if !strip => self.nav_back(),
                  keys::Cmd::Forward if !strip => self.nav_forward(),
                  keys::Cmd::Close if !strip => {
-@@ -412,6 +458,8 @@ impl App {
+@@ -412,6 +467,8 @@ impl App {
                      // keeping the video, then the video, then the player itself.
                      if self.fullscreen {
                          self.set_fullscreen(ctx, false);
@@ -5436,7 +5693,7 @@ index 249fb6f..adb0eef 100644
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9..fb73f38 100644
+index 252e6b9..dc89a0b 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
 @@ -9,7 +9,11 @@ mod backdrop;
@@ -5469,7 +5726,16 @@ index 252e6b9..fb73f38 100644
      Album(String),
      Playlist(String),
      Artist(String),
-@@ -236,6 +244,10 @@ pub enum Action {
+@@ -73,6 +81,8 @@ pub enum Page {
+     Settings,
+     /// Transfer from Spotify.
+     Transfer,
++    /// A playlist kept in Seven itself (no account), by its id.
++    LocalPlaylist(String),
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Hash, Debug)]
+@@ -236,6 +246,10 @@ pub enum Action {
      UpgradeQuality,
      /// A song chosen on the search page as the Spotify transfer's match.
      TransferPick(Track),
@@ -5480,7 +5746,7 @@ index 252e6b9..fb73f38 100644
  }
  
  fn removal_items(c: &crate::backend::Collection, rows: impl IntoIterator<Item = usize>) -> Vec<(String, String)> {
-@@ -871,6 +883,11 @@ pub struct App {
+@@ -871,6 +885,11 @@ pub struct App {
      output_devices: Vec<crate::audio::OutputDevice>,
      radio_pending: bool,
      seek_drag: Option<f32>,
@@ -5492,7 +5758,7 @@ index 252e6b9..fb73f38 100644
  
      // visuals
      art_key: Option<String>,
-@@ -942,7 +959,78 @@ pub struct App {
+@@ -942,7 +961,78 @@ pub struct App {
      /// Light or dark pages (the ytm-rs theme's; see `light_pages`).
      appearance: theme::Appearance,
      anim_bg: bool,
@@ -5571,7 +5837,7 @@ index 252e6b9..fb73f38 100644
      reactive_bg: bool,
      /// Power saver: the shader blurs behind pages and the player stand down for a flat
      /// ambient tint, which costs an integrated GPU almost nothing.
-@@ -1014,6 +1102,8 @@ pub struct App {
+@@ -1014,6 +1104,8 @@ pub struct App {
  
      // now playing
      np_open: bool,
@@ -5580,7 +5846,7 @@ index 252e6b9..fb73f38 100644
      np_tab: NpTab,
      queue_open: bool,
      /// The lyrics drawer beside the page: the words without leaving what you were
-@@ -1026,6 +1116,8 @@ pub struct App {
+@@ -1026,6 +1118,8 @@ pub struct App {
      /// The music-video player: the song's music video, full screen, with the words beside it.
      video_on: bool,
      video: Video,
@@ -5589,7 +5855,7 @@ index 252e6b9..fb73f38 100644
      /// Spotify's Canvas setting, and the clip it found for the song playing.
      show_canvas: bool,
      /// The two lines already sung stay above the one being sung (am-lyrics' own sheet).
-@@ -1068,9 +1160,18 @@ pub struct App {
+@@ -1068,9 +1162,18 @@ pub struct App {
      updater: Option<crate::update::Updater>,
      /// When the last automatic update check ran (app time, s).
      update_checked: Option<f64>,
@@ -5609,7 +5875,7 @@ index 252e6b9..fb73f38 100644
      /// Version whose "Updated to" card is showing, on the first launch after an update.
      whats_new: Option<String>,
      /// The user picked "Restart to update": install on exit, then relaunch.
-@@ -1181,7 +1282,7 @@ impl App {
+@@ -1181,7 +1284,7 @@ impl App {
      ) -> Self {
          let get = |k: &str| storage.and_then(|s| s.get_string(k));
          // Dev hook: YTM_FONT=<font name> tries a font without saving it.
@@ -5618,7 +5884,15 @@ index 252e6b9..fb73f38 100644
          let app_icon = crate::appicon::load(backend.data_dir());
          let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
          // Isolated dev profiles must not rewrite the user's Start menu shortcut.
-@@ -1334,8 +1435,12 @@ impl App {
+@@ -1189,6 +1292,7 @@ impl App {
+             crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
+         }
+         crate::downloads::init(backend.data_dir(), &get("download_dir").unwrap_or_default());
++        crate::localpl::init(backend.data_dir());
+         crate::lastfm::init(backend.data_dir());
+         let logged_in = backend.is_logged_in();
+         // Before any request: a song started at launch (dev hooks) must see this setting.
+@@ -1334,8 +1438,12 @@ impl App {
              jam_device: String::new(),
              jam_open: false,
              update_checked: None,
@@ -5632,7 +5906,7 @@ index 252e6b9..fb73f38 100644
              // First launch of a newer version than last time: show what changed.
              // YTM_WHATS_NEW=1 shows the card for this version regardless.
              whats_new: {
-@@ -1356,6 +1461,7 @@ impl App {
+@@ -1356,6 +1464,7 @@ impl App {
              media_cover: Default::default(),
              radio_pending: false,
              seek_drag: None,
@@ -5640,7 +5914,7 @@ index 252e6b9..fb73f38 100644
              art_key: None,
              frost_art: None,
              page_art: None,
-@@ -1387,15 +1493,51 @@ impl App {
+@@ -1387,15 +1496,51 @@ impl App {
              disable_direct_stream,
              background_art: None,
              art_changed: -10.0,
@@ -5694,7 +5968,7 @@ index 252e6b9..fb73f38 100644
              animated_artwork: get("animated_artwork").is_some_and(|v| v == "1"),
              show_best_part: get("show_best_part").is_none_or(|v| v == "1"),
              show_volume: get("show_volume").is_none_or(|v| v == "1"),
-@@ -1431,6 +1573,7 @@ impl App {
+@@ -1431,6 +1576,7 @@ impl App {
              wheel_pending: egui::Vec2::ZERO,
              wheel_mods: egui::Modifiers::NONE,
              np_open: false,
@@ -5702,7 +5976,7 @@ index 252e6b9..fb73f38 100644
              np_tab: if get("np_art").is_some_and(|v| v == "1") { NpTab::Art } else { NpTab::Lyrics },
              queue_open: false,
              lyrics_open: false,
-@@ -1438,6 +1581,7 @@ impl App {
+@@ -1438,6 +1584,7 @@ impl App {
              fullscreen: false,
              video_on: false,
              video: Default::default(),
@@ -5710,7 +5984,7 @@ index 252e6b9..fb73f38 100644
              // Off unless asked for: a clip comes from Spotify, so the listener opts in.
              show_canvas: get("show_canvas").is_some_and(|v| v == "1"),
              show_past_lines: get("show_past_lines").is_none_or(|v| v == "1"),
-@@ -1600,6 +1744,213 @@ impl App {
+@@ -1600,6 +1747,213 @@ impl App {
          }
      }
  
@@ -5924,7 +6198,7 @@ index 252e6b9..fb73f38 100644
      fn nav_forward(&mut self) {
          if let Some(p) = self.forward.pop() {
              self.apple.clear();
-@@ -1702,6 +2053,19 @@ impl App {
+@@ -1702,6 +2056,19 @@ impl App {
          }
      }
  
@@ -5944,7 +6218,7 @@ index 252e6b9..fb73f38 100644
      /// Apple's shelves for one of its browse pages, asked once per visit: `path` is
      /// Apple's own (`gb/new`, `gb/search`), so each page keeps its storefront.
      fn ask_apple_feed(&mut self, path: &str) {
-@@ -1817,7 +2181,7 @@ impl App {
+@@ -1817,7 +2184,7 @@ impl App {
          // With the icon tint off, a preset that borrows the cover's colour keeps the app's
          // own red instead; a preset that names its own colour is untouched by the switch.
          let untinted = !self.icon_tint && self.look().accent == "cover";
@@ -5953,7 +6227,7 @@ index 252e6b9..fb73f38 100644
          if theme::light() {
              // A pale cover colour would barely show on light pages: deepen it.
              let luma = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-@@ -1828,8 +2192,8 @@ impl App {
+@@ -1828,8 +2195,8 @@ impl App {
          c
      }
  
@@ -5964,7 +6238,7 @@ index 252e6b9..fb73f38 100644
      fn light_pages(&self, ctx: &egui::Context) -> bool {
          self.look().id == crate::preset::DEFAULT_ID && self.appearance.is_light(ctx)
      }
-@@ -1911,6 +2275,13 @@ impl App {
+@@ -1911,6 +2278,13 @@ impl App {
      }
  
      pub(crate) fn run_logic(&mut self, ctx: &egui::Context, now: f64, has_window: bool) {
@@ -5978,7 +6252,7 @@ index 252e6b9..fb73f38 100644
          let links = crate::deeplink::take();
          let reveal = crate::deeplink::take_show() || !links.is_empty();
          self.tray_window(ctx, reveal);
-@@ -1929,6 +2300,16 @@ impl App {
+@@ -1929,6 +2303,16 @@ impl App {
              m.set_playing(playing);
          }
          self.request_lyric_extras();
@@ -5995,7 +6269,7 @@ index 252e6b9..fb73f38 100644
          // Upload: files from the picker, or dropped onto the window.
          let mut files = self.picked_uploads.lock().unwrap().take().unwrap_or_default();
          files.extend(ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
-@@ -1989,6 +2370,7 @@ impl App {
+@@ -1989,6 +2373,7 @@ impl App {
          }
          if has_window {
              fit_window_to_monitor(ctx);
@@ -6003,7 +6277,7 @@ index 252e6b9..fb73f38 100644
          }
          // Dev hook: YTM_MINI=<secs>[,<secs>…] switches between the mini player and the
          // full window at those times (YTM_MINI=1: the mini player after a second).
-@@ -2015,6 +2397,7 @@ impl App {
+@@ -2015,6 +2400,7 @@ impl App {
          self.sync_lastfm();
          self.sync_server_queue(ctx, now);
          self.tick_updates(ctx, now);
@@ -6011,7 +6285,7 @@ index 252e6b9..fb73f38 100644
          let np = widgets::NowPlaying {
              song: self.current_id().map(str::to_owned),
              source: self.queue_source.clone(),
-@@ -2040,20 +2423,45 @@ impl App {
+@@ -2040,20 +2426,45 @@ impl App {
                  ctx.request_repaint_after(Duration::from_millis(250));
              }
          } else if self.np_open && playing && !self.mini.busy() {
@@ -6059,7 +6333,7 @@ index 252e6b9..fb73f38 100644
          self.run_logic(ctx, ctx.input(|i| i.time), true);
      }
  
-@@ -2066,6 +2474,10 @@ impl eframe::App for App {
+@@ -2066,6 +2477,10 @@ impl eframe::App for App {
          let now = ctx.input(|i| i.time);
          let screen = ctx.content_rect();
  
@@ -6070,7 +6344,7 @@ index 252e6b9..fb73f38 100644
          self.sync_look();
          let look = self.look();
          // Now playing is dark; once it's most of the way up, so is the player bar under it.
-@@ -2096,7 +2508,9 @@ impl eframe::App for App {
+@@ -2096,7 +2511,9 @@ impl eframe::App for App {
          if dev_var("YTM_FULLSCREEN").and_then(|v| v.parse::<f64>().ok()).is_some_and(|t| now >= t) && !self.fullscreen {
              self.set_fullscreen(&ctx, true);
          }
@@ -6081,7 +6355,7 @@ index 252e6b9..fb73f38 100644
          theme::set_mode(&ctx, light);
          if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
              self.apply_chrome(&ctx);
-@@ -2106,7 +2520,6 @@ impl eframe::App for App {
+@@ -2106,7 +2523,6 @@ impl eframe::App for App {
          // The full-screen player always keeps the sung lines: its sheet is the whole
          // picture, and the setting only trims the panels.
          ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lyrics-past"), self.show_past_lines || self.fullscreen));
@@ -6089,7 +6363,7 @@ index 252e6b9..fb73f38 100644
          // Once now playing has slid all the way up it hides everything but the player
          // bar, so the pages and the full-screen background under it aren't drawn.
          let covered = !self.fullscreen && np >= 1.0;
-@@ -2140,32 +2553,16 @@ impl eframe::App for App {
+@@ -2140,32 +2556,16 @@ impl eframe::App for App {
                  .exact_size(self.bar_height())
                  .frame(egui::Frame::new())
                  .show_separator_line(false)
@@ -6130,7 +6404,7 @@ index 252e6b9..fb73f38 100644
              let section = ui.available_rect_before_wrap();
              let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
              if q > 0.01 {
-@@ -2173,7 +2570,7 @@ impl eframe::App for App {
+@@ -2173,7 +2573,7 @@ impl eframe::App for App {
                      .exact_size(380.0 * q)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -6139,7 +6413,7 @@ index 252e6b9..fb73f38 100644
              }
              // The words of the song being played, beside the page: opening the lyrics
              // leaves what you were looking at where it was.
-@@ -2183,16 +2580,18 @@ impl eframe::App for App {
+@@ -2183,16 +2583,18 @@ impl eframe::App for App {
                      .exact_size(380.0 * l)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -6161,7 +6435,7 @@ index 252e6b9..fb73f38 100644
                      bottom: 0,
                  }))
                  .show(ui, |ui| {
-@@ -2208,9 +2607,17 @@ impl eframe::App for App {
+@@ -2208,9 +2610,17 @@ impl eframe::App for App {
                  .order(egui::Order::Middle)
                  .show(&ctx, |ui| {
                      ui.scope_builder(egui::UiBuilder::new().max_rect(strip).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
@@ -6179,7 +6453,7 @@ index 252e6b9..fb73f38 100644
          }
          if np > 0.001 {
              let pages = theme::set_mode(&ctx, false);
-@@ -2221,17 +2628,31 @@ impl eframe::App for App {
+@@ -2221,17 +2631,31 @@ impl eframe::App for App {
          lyrics_share::show(&ctx, &mut self.lyrics_share);
          notes::card(self, &ctx);
          notes::dialog(self, &ctx);
@@ -6212,7 +6486,7 @@ index 252e6b9..fb73f38 100644
  
          if dev_var("YTM_THEME_TOUR").is_some() {
              self.theme_tour(&ctx, now);
-@@ -2392,7 +2813,28 @@ impl eframe::App for App {
+@@ -2392,7 +2816,28 @@ impl eframe::App for App {
              storage.set_string("font", theme::font_choice());
          }
          storage.set_string("anim_bg", b(self.anim_bg));
@@ -6241,7 +6515,7 @@ index 252e6b9..fb73f38 100644
          storage.set_string("reactive_bg", b(self.reactive_bg));
          storage.set_string("disable_blur", b(self.disable_blur));
          storage.set_string("animated_artwork", b(self.animated_artwork));
-@@ -2491,11 +2933,8 @@ fn relaunch() {
+@@ -2491,11 +2936,8 @@ fn relaunch() {
      log::info!("restarting");
      #[cfg(windows)]
      {
@@ -6255,7 +6529,7 @@ index 252e6b9..fb73f38 100644
      }
      #[cfg(target_os = "linux")]
      {
-@@ -2543,6 +2982,112 @@ struct PlayingAs {
+@@ -2543,6 +2985,112 @@ struct PlayingAs {
  }
  
  
@@ -6368,7 +6642,7 @@ index 252e6b9..fb73f38 100644
  /// A restored window size can exceed the monitor (e.g. saved after maximizing),
  /// leaving the player bar partly off-screen. Once at startup, maximize instead.
  fn fit_window_to_monitor(ctx: &egui::Context) {
-@@ -2639,7 +3184,7 @@ pub use crate::model::shuffle;
+@@ -2639,7 +3187,7 @@ pub use crate::model::shuffle;
  /// can't change while running, and the check touches the disk, so it runs once.
  fn updatable() -> bool {
      static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -8188,7 +8462,7 @@ index 0000000..7b26eb6
 +    }
 +}
 diff --git a/src/ui/pages.rs b/src/ui/pages.rs
-index 899a3c7..50f7067 100644
+index 899a3c7..3fa0dde 100644
 --- a/src/ui/pages.rs
 +++ b/src/ui/pages.rs
 @@ -65,18 +65,44 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
@@ -8237,11 +8511,12 @@ index 899a3c7..50f7067 100644
          match &page {
              Page::Home => home(app, ui, now),
              Page::New => new(app, ui, now),
-@@ -87,12 +113,44 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
+@@ -87,12 +113,45 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
              Page::Library(tab) => library(app, ui, *tab, now),
              Page::SeeAll => see_all(app, ui, now),
              Page::Downloads => downloads(app, ui, now),
 +            Page::Local => local(app, ui, now),
++            Page::LocalPlaylist(id) => local_playlist(app, ui, id, now),
              Page::Settings => settings(app, ui),
              Page::Transfer => super::transfer::page(app, ui, now),
          }
@@ -8272,7 +8547,7 @@ index 899a3c7..50f7067 100644
 +            let band = Rect::from_min_max(pos2(r.left(), r.bottom() - 36.0), r.right_bottom());
 +            super::shell::vgradient(&painter, band, Color32::TRANSPARENT, ground.gamma_multiply(below));
 +        }
-+        if matches!(page, Page::Library(_) | Page::Search(_) | Page::Settings | Page::Downloads | Page::Local | Page::Transfer) {
++        if matches!(page, Page::Library(_) | Page::Search(_) | Page::Settings | Page::Downloads | Page::Local | Page::LocalPlaylist(_) | Page::Transfer) {
 +            let above = (off / 40.0).clamp(0.0, 1.0);
 +            if above > 0.0 {
 +                let band = Rect::from_min_max(r.left_top(), pos2(r.right(), r.top() + 28.0));
@@ -8283,7 +8558,7 @@ index 899a3c7..50f7067 100644
      selection_bar(app, ui.ctx(), &page, out.inner_rect);
      // Infinite scroll on home: fetch the next shelves when nearing the bottom.
      if page == Page::Home {
-@@ -770,12 +828,17 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
+@@ -770,12 +829,17 @@ fn selection_bar(app: &mut App, ctx: &egui::Context, page: &Page, area: Rect) {
  // ------------------------------------------------------------------ home
  
  fn home(app: &mut App, ui: &mut Ui, now: f64) {
@@ -8302,7 +8577,7 @@ index 899a3c7..50f7067 100644
      // Apple's Home has no banner: its lead shelf is a run of portrait tiles, and every
      // shelf after it takes the shape its own cards ask for.
      let rows = Rows::new(app, now);
-@@ -1273,18 +1336,18 @@ pub(super) fn page_title(ui: &mut Ui, title: &str) {
+@@ -1273,18 +1337,18 @@ pub(super) fn page_title(ui: &mut Ui, title: &str) {
  
  // ------------------------------------------------------------------ search
  
@@ -8326,7 +8601,7 @@ index 899a3c7..50f7067 100644
      super::shell::search_field(app, ui, w);
      ui.add_space(8.0);
      ui.horizontal(|ui| {
-@@ -1296,6 +1359,11 @@ fn search(app: &mut App, ui: &mut Ui, q: &str, now: f64) {
+@@ -1296,6 +1360,11 @@ fn search(app: &mut App, ui: &mut Ui, q: &str, now: f64) {
              app.search_library_only = true;
          }
      });
@@ -8338,7 +8613,7 @@ index 899a3c7..50f7067 100644
  
      if app.search_library_only {
          let q_input = app.search_text.trim();
-@@ -1539,12 +1607,17 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
+@@ -1539,12 +1608,17 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
          app.backend.request(crate::backend::Req::PageArt { key: id.to_owned(), url: cover });
      }
      if held {
@@ -8360,7 +8635,7 @@ index 899a3c7..50f7067 100644
      }
      // The header's motion sleeve, asked for before the release is borrowed below.
      // Albums only: playlist covers stay still.
-@@ -1552,6 +1625,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
+@@ -1552,6 +1626,7 @@ fn collection(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
          Some(o) => (o.c.title.clone(), o.c.artists.first().map(|a| a.name.clone()).unwrap_or_else(|| o.c.byline())),
          None => (String::new(), String::new()),
      };
@@ -8368,7 +8643,35 @@ index 899a3c7..50f7067 100644
      // The header keeps its still sleeve: moving artwork belongs to the player.
      let sprite: Option<widgets::MotionSprite> = None;
      let accent = app.accent_color();
-@@ -2654,6 +2728,55 @@ fn downloads(app: &mut App, ui: &mut Ui, now: f64) {
+@@ -2191,6 +2266,16 @@ fn artist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
+ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
+     if !app.logged_in {
+         ui.add_space(10.0);
++        // Playlists kept in Seven need no account: they are here either way.
++        if tab == LibTab::Playlists {
++            let kept = local_playlist_cards();
++            if !kept.is_empty() {
++                page_title(ui, tab.title());
++                ui.add_space(10.0);
++                grid(ui, &kept, &mut app.actions);
++                ui.add_space(18.0);
++            }
++        }
+         ui.label(RichText::new("Sign in to see your playlists, liked songs and history.").color(theme::text_dim()));
+         ui.add_space(12.0);
+         if pill(ui, "Sign in with Google", Some(icon::CIRCLE_USER), true).clicked() {
+@@ -2250,7 +2335,9 @@ fn library(app: &mut App, ui: &mut Ui, tab: LibTab, now: f64) {
+             let Some(lib) = &app.library else { return };
+             let mut cards: Vec<Card> = match tab {
+                 // Liked Music rides in the Songs tab, so it has no card here.
+-                LibTab::Playlists => lib.playlists.iter().filter(|c| !matches!(&c.target, Target::Playlist(id) if matches!(id.as_str(), "LM" | "VLLM"))).cloned().collect(),
++                // The ones kept in Seven sit beside the account's, and stay when signing in:
++                // nothing is copied to YouTube Music.
++                LibTab::Playlists => local_playlist_cards().into_iter().chain(lib.playlists.iter().filter(|c| !matches!(&c.target, Target::Playlist(id) if matches!(id.as_str(), "LM" | "VLLM"))).cloned()).collect(),
+                 LibTab::Albums => lib.albums.iter().map(|c| Card { subtitle: without_type(&c.subtitle), ..c.clone() }).collect(),
+                 // Everyone behind a song the listener has hearted, once each, and never
+                 // the listener's own channel.
+@@ -2654,6 +2741,124 @@ fn downloads(app: &mut App, ui: &mut Ui, now: f64) {
      list(ui, &rows, &app.liked, &songs, 0, &songs, true, false, |_, _| None, ListCtx { sel: &mut app.selection, page: &app.page, collection: None, indices: None }, &mut app.actions);
  }
  
@@ -8421,10 +8724,79 @@ index 899a3c7..50f7067 100644
 +    list(ui, &rows, &app.liked, &songs, 0, &songs, true, false, |_, _| None, ListCtx { sel: &mut app.selection, page: &app.page, collection: None, indices: None }, &mut app.actions);
 +}
 +
++/// The playlists kept in Seven as cards, to sit in the Library's grid like any other playlist.
++fn local_playlist_cards() -> Vec<Card> {
++    crate::localpl::all()
++        .iter()
++        .map(|p| Card {
++            title: p.name.clone(),
++            subtitle: format!("Playlist \u{2022} {} songs", p.tracks.len()),
++            thumbs: p.tracks.iter().find(|t| !t.thumbs.is_empty()).map(|t| t.thumbs.clone()).unwrap_or_default(),
++            target: Target::Playlist(p.id.clone()),
++            round: false,
++            links: Vec::new(),
++        })
++        .collect()
++}
++
++/// A playlist kept in Seven itself, with no account: what a Spotify transfer makes when
++/// the songs are saved here. The songs play from YouTube Music by their ids.
++fn local_playlist(app: &mut App, ui: &mut Ui, id: &str, now: f64) {
++    let Some(pl) = crate::localpl::get(id) else {
++        page_title(ui, "Playlist");
++        ui.add_space(8.0);
++        ui.label(RichText::new("This playlist is gone").font(theme::semibold(16.0)).color(theme::text()));
++        ui.add_space(10.0);
++        if pill(ui, "Back to Playlists", None, true).clicked() {
++            app.actions.push(Action::Go(Page::Library(LibTab::Playlists)));
++        }
++        return;
++    };
++    page_title(ui, &pl.name);
++    ui.add_space(4.0);
++    ui.label(RichText::new(format!("{} songs \u{2022} Playlist kept in Seven, not on YouTube Music", pl.tracks.len())).font(theme::regular(13.0)).color(theme::text_dim()));
++    ui.add_space(12.0);
++    let songs = pl.tracks;
++    let key = egui::Id::new(("localpl-delete", id));
++    let mut delete = false;
++    ui.horizontal(|ui| {
++        if !songs.is_empty() {
++            if pill(ui, "Play", Some(icon::PLAY), true).clicked() {
++                app.actions.push(Action::Play(songs.clone(), 0));
++            }
++            if pill(ui, "Shuffle", Some(icon::SHUFFLE), false).clicked() {
++                app.actions.push(Action::PlayShuffled(songs.clone()));
++            }
++        }
++        // Two clicks, so a stray one doesn't lose the list.
++        let armed = ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
++        if pill(ui, if armed { "Click again to delete" } else { "Delete playlist" }, None, false).clicked() {
++            if armed {
++                delete = true;
++            } else {
++                ui.data_mut(|d| d.insert_temp(key, true));
++            }
++        }
++    });
++    if delete {
++        crate::localpl::delete(id);
++        app.toast("Playlist deleted");
++        app.actions.push(Action::Go(Page::Library(LibTab::Playlists)));
++        return;
++    }
++    ui.add_space(12.0);
++    if songs.is_empty() {
++        ui.label(RichText::new("No songs in this playlist").font(theme::semibold(16.0)).color(theme::text()));
++        return;
++    }
++    let rows = Rows::new(app, now);
++    list(ui, &rows, &app.liked, &songs, 0, &songs, true, false, |_, _| None, ListCtx { sel: &mut app.selection, page: &app.page, collection: None, indices: None }, &mut app.actions);
++}
++
  // ------------------------------------------------------------------ settings
  
  /// What the box above Settings is looking for: the words typed in it, the group being
-@@ -2749,6 +2872,21 @@ fn settings(app: &mut App, ui: &mut Ui) {
+@@ -2749,6 +2954,21 @@ fn settings(app: &mut App, ui: &mut Ui) {
      put_search(ui, &SettingsSearch::default());
  }
  
@@ -8446,7 +8818,7 @@ index 899a3c7..50f7067 100644
  fn settings_body(app: &mut App, ui: &mut Ui) {
      // A room opened from Listen together takes the column to itself, the way the site's
      // settings drill in.
-@@ -2759,23 +2897,258 @@ fn settings_body(app: &mut App, ui: &mut Ui) {
+@@ -2759,23 +2979,258 @@ fn settings_body(app: &mut App, ui: &mut Ui) {
          ui.add_space(40.0);
          return;
      }
@@ -8717,7 +9089,7 @@ index 899a3c7..50f7067 100644
  }
  
  /// The box above Settings: what's typed in it leaves only the sections and rows that say
-@@ -2829,7 +3202,7 @@ fn settings_account(app: &mut App, ui: &mut Ui) {
+@@ -2829,7 +3284,7 @@ fn settings_account(app: &mut App, ui: &mut Ui) {
      }
      settings_card(ui, |ui| {
          if app.logged_in {
@@ -8726,7 +9098,7 @@ index 899a3c7..50f7067 100644
              setting_row(ui, &name, Some("Signed in with Google. Your home feed, library and likes come from this account. Saved encrypted in Windows Credential Manager."), |ui| {
                  sign_out = pill(ui, "Sign out", Some(icon::LOG_OUT), false).clicked();
              });
-@@ -2887,7 +3260,7 @@ fn channel_picker(app: &mut App, ui: &mut Ui) {
+@@ -2887,7 +3342,7 @@ fn channel_picker(app: &mut App, ui: &mut Ui) {
      egui::Popup::menu(&btn).show(|ui| {
          ui.set_width(300.0);
          ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -8735,7 +9107,7 @@ index 899a3c7..50f7067 100644
              ui.add_space(4.0);
              for c in list {
                  if option_row(ui, &label(c), c.page_id == *current).clicked() {
-@@ -2912,7 +3285,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
+@@ -2912,7 +3367,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.autoplay, "Autoplay");
          });
          divider(ui);
@@ -8744,23 +9116,23 @@ index 899a3c7..50f7067 100644
              if toggle(ui, &mut app.normalize, "Volume normalization").changed() {
                  app.audio.set_normalize(app.normalize);
              }
-@@ -2923,8 +3296,14 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
+@@ -2923,8 +3378,14 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
                  app.audio.set_log_volume(app.log_volume);
              }
          });
 +        #[cfg(windows)]
-         divider(ui);
--        setting_row(ui, "Play songs, not music videos", Some("An official music video plays as its song, the album recording, when YouTube Music has one: no intros, skits or video-only edits, and the radio keeps videos and podcast episodes out of the queue it fills for you. Lists still show and play what they hold."), |ui| {
++        divider(ui);
 +        #[cfg(windows)]
 +        setting_row(ui, "Match Windows volume", Some("Keep the player's volume and Windows' own volume the same: turn Windows down and the player's slider goes down with it, and the other way round. Off, the player's volume stands on its own, under Windows': with Windows at 100% and the player at 0, nothing plays. Turning it on takes Windows' current volume."), |ui| {
 +            toggle(ui, &mut app.sync_win_volume, "Match Windows volume");
 +        });
-+        divider(ui);
+         divider(ui);
+-        setting_row(ui, "Play songs, not music videos", Some("An official music video plays as its song, the album recording, when YouTube Music has one: no intros, skits or video-only edits, and the radio keeps videos and podcast episodes out of the queue it fills for you. Lists still show and play what they hold."), |ui| {
 +        setting_row(ui, "Play songs, not music videos", Some("An official music video plays as its song, the album recording, when the catalogue has one: no intros, skits or video-only edits, and the radio keeps videos and podcast episodes out of the queue it fills for you. Lists still show and play what they hold."), |ui| {
              toggle(ui, &mut app.play_songs, "Play songs, not music videos");
          });
          divider(ui);
-@@ -2936,7 +3315,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
+@@ -2936,7 +3397,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
              }
          });
          divider(ui);
@@ -8769,7 +9141,7 @@ index 899a3c7..50f7067 100644
              output_device_picker(app, ui);
          });
          divider(ui);
-@@ -2999,7 +3378,7 @@ fn settings_equalizer(app: &mut App, ui: &mut Ui) {
+@@ -2999,7 +3460,7 @@ fn settings_equalizer(app: &mut App, ui: &mut Ui) {
      section_label(ui, "Equalizer", None);
      ui.add_space(4.0);
      settings_card(ui, |ui| {
@@ -8778,7 +9150,7 @@ index 899a3c7..50f7067 100644
              if toggle(ui, &mut app.eq_on, "Equalizer").changed() {
                  app.set_eq();
              }
-@@ -3274,7 +3653,7 @@ fn settings_lyrics(app: &mut App, ui: &mut Ui) {
+@@ -3274,7 +3735,7 @@ fn settings_lyrics(app: &mut App, ui: &mut Ui) {
              egui::Popup::menu(&btn).show(|ui| {
                  ui.set_width(200.0);
                  ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -8787,7 +9159,7 @@ index 899a3c7..50f7067 100644
                      ui.add_space(4.0);
                      for (code, name) in super::lyric_prefs::LANGUAGES {
                          let on = app.lyric_prefs.target == *code;
-@@ -3418,6 +3797,51 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3418,6 +3879,51 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.page_blobs, "Blobs on pages");
          });
          divider(ui);
@@ -8839,7 +9211,7 @@ index 899a3c7..50f7067 100644
          setting_row(ui, "Colour icons to the song", Some("The marks — play, shuffle, repeat, the progress bar — take the sleeve's colour. Off keeps the app's own."), |ui| {
              toggle(ui, &mut app.icon_tint, "Colour icons to the song");
          });
-@@ -3426,10 +3850,6 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3426,10 +3932,6 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.disable_blur, "Power saver / Disable background blur");
          });
          divider(ui);
@@ -8850,7 +9222,7 @@ index 899a3c7..50f7067 100644
          setting_row(ui, "Font", Some("For the whole app and the lyrics. Any font installed on this PC works, e.g. one made for your language."), |ui| {
              if let Some(name) = font_picker(ui) {
                  theme::set_font_choice(&name);
-@@ -3456,7 +3876,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3456,7 +3958,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
  fn settings_player(app: &mut App, ui: &mut Ui) {
      section_label(ui, "Player appearance", None);
      settings_card(ui, |ui| {
@@ -8859,7 +9231,7 @@ index 899a3c7..50f7067 100644
              toggle(ui, &mut app.video_hd, "HD music videos");
          });
          divider(ui);
-@@ -3491,6 +3911,14 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
+@@ -3491,6 +3993,14 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.anim_bg, "Animated background");
          });
          divider(ui);
@@ -8874,7 +9246,7 @@ index 899a3c7..50f7067 100644
          setting_row(ui, "Pulse with the music", Some("The background swells with the beat."), |ui| {
              toggle(ui, &mut app.reactive_bg, "Pulse with the music");
          });
-@@ -3499,7 +3927,6 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
+@@ -3499,7 +4009,6 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.show_nerd_stats, "Stats for nerds");
          });
      });
@@ -8882,7 +9254,7 @@ index 899a3c7..50f7067 100644
  }
  
  /// Settings › Window.
-@@ -3511,8 +3938,43 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
+@@ -3511,8 +4020,43 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.close_to_tray, "Close to tray");
          });
          divider(ui);
@@ -8928,7 +9300,7 @@ index 899a3c7..50f7067 100644
          });
          divider(ui);
          let api = crate::renderer::api_name();
-@@ -3540,6 +4002,123 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
+@@ -3540,6 +4084,123 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
              }
          }
      });
@@ -9052,7 +9424,7 @@ index 899a3c7..50f7067 100644
  }
  
  /// Settings › Connections.
-@@ -3593,8 +4172,8 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
+@@ -3593,8 +4254,8 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
                      });
                  });
                  divider(ui);
@@ -9063,7 +9435,7 @@ index 899a3c7..50f7067 100644
                  });
              }
          });
-@@ -3609,7 +4188,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
+@@ -3609,7 +4270,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
          let busy = app.lastfm_busy.load(Ordering::Relaxed);
          let desc = match &app.lastfm_user {
              Some(name) => format!("Scrobbling what you play to {name}'s profile."),
@@ -9072,7 +9444,7 @@ index 899a3c7..50f7067 100644
              None => "Scrobble what you play to your Last.fm profile.".to_owned(),
          };
          let (mut connect, mut disconnect) = (false, false);
-@@ -3722,7 +4301,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3722,7 +4383,7 @@ fn network(app: &mut App, ui: &mut Ui) {
      use crate::proxy::{self, Setting};
      let same = |a: &Setting, b: &Setting| std::mem::discriminant(a) == std::mem::discriminant(b);
      let mut pick = None;
@@ -9081,7 +9453,7 @@ index 899a3c7..50f7067 100644
          let btn = dropdown_button(ui, app.proxy_mode.label(), 220.0, "Proxy");
          egui::Popup::menu(&btn).show(|ui| {
              ui.set_width(220.0);
-@@ -3754,7 +4333,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3754,7 +4415,7 @@ fn network(app: &mut App, ui: &mut Ui) {
              divider(ui);
              let desc = match proxy::system() {
                  Some(p) => format!("Windows is set to use {}.", proxy::redact(&p)),
@@ -9090,7 +9462,7 @@ index 899a3c7..50f7067 100644
              };
              setting_row(ui, "Windows proxy", Some(&desc), |_| {});
          }
-@@ -3793,7 +4372,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3793,7 +4454,7 @@ fn network(app: &mut App, ui: &mut Ui) {
      let desc = match &result {
          Some(Some((_, msg))) => msg.clone(),
          Some(None) => "Checking…".to_owned(),
@@ -9099,7 +9471,7 @@ index 899a3c7..50f7067 100644
      };
      setting_row(ui, "Test connection", Some(&desc), |ui| {
          if matches!(result, Some(None)) {
-@@ -3807,7 +4386,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3807,7 +4468,7 @@ fn network(app: &mut App, ui: &mut Ui) {
              *slot.lock().unwrap() = Some(None);
              app.backend.spawn(async move {
                  let out = match proxy::test(&s).await {
@@ -9108,7 +9480,7 @@ index 899a3c7..50f7067 100644
                      Err(e) => (false, format!("Didn't connect: {e:#}")),
                  };
                  *slot.lock().unwrap() = Some(Some(out));
-@@ -3844,7 +4423,7 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
+@@ -3844,7 +4505,7 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
      egui::Popup::menu(&btn).show(|ui| {
          ui.set_width(220.0);
          ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -9117,7 +9489,7 @@ index 899a3c7..50f7067 100644
              ui.add_space(4.0);
              let mut row = |ui: &mut Ui, label: &str, value: &str| {
                  let on = current.eq_ignore_ascii_case(value);
-@@ -3889,25 +4468,30 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
+@@ -3889,25 +4550,30 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
  
  const SYSTEM_DEFAULT: &str = "Windows default";
  
@@ -9154,7 +9526,7 @@ index 899a3c7..50f7067 100644
              ui.add_space(4.0);
              if option_row(ui, SYSTEM_DEFAULT, app.output_device.is_none()).clicked() {
                  pick = Some(None);
-@@ -3928,6 +4512,12 @@ fn output_device_picker(app: &mut App, ui: &mut Ui) {
+@@ -3928,6 +4594,12 @@ fn output_device_picker(app: &mut App, ui: &mut Ui) {
      }
  }
  
@@ -9167,7 +9539,7 @@ index 899a3c7..50f7067 100644
  /// A dropdown's closed state: the chosen value and a chevron on a glass pill.
  pub(super) fn dropdown_button(ui: &mut Ui, value: &str, width: f32, name: &str) -> egui::Response {
      let (rect, resp) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
-@@ -3993,15 +4583,62 @@ pub(super) fn section_label(ui: &mut Ui, title: &str, value: Option<&str>) {
+@@ -3993,15 +4665,62 @@ pub(super) fn section_label(ui: &mut Ui, title: &str, value: Option<&str>) {
      if !s.shown {
          return;
      }
@@ -9233,7 +9605,7 @@ index 899a3c7..50f7067 100644
  pub(super) fn settings_card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
      if !settings_group_shown(ui) {
          return;
-@@ -4137,8 +4774,13 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
+@@ -4137,8 +4856,13 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
      resp
  }
  
@@ -10262,7 +10634,7 @@ index 0000000..80bdf75
 +}
 diff --git a/src/ui/tabbar.rs b/src/ui/tabbar.rs
 new file mode 100644
-index 0000000..1859bdc
+index 0000000..85f2d39
 --- /dev/null
 +++ b/src/ui/tabbar.rs
 @@ -0,0 +1,723 @@
@@ -10335,7 +10707,7 @@ index 0000000..1859bdc
 +        Page::Home => Some(0),
 +        Page::Search(_) => Some(1),
 +        // New, Downloaded and Transfer were sidebar rows: they live under Library now.
-+        Page::Library(_) | Page::Downloads | Page::Local | Page::New | Page::Transfer => Some(2),
++        Page::Library(_) | Page::Downloads | Page::Local | Page::LocalPlaylist(_) | Page::New | Page::Transfer => Some(2),
 +        Page::Settings => Some(3),
 +        _ => None,
 +    }
@@ -11183,10 +11555,20 @@ index c5555a8..600e817 100644
              // sizing (maximized), kept.
              let r = params.rgrc[0];
 diff --git a/src/ui/transfer.rs b/src/ui/transfer.rs
-index 821455d..c3f7631 100644
+index 821455d..2ce3864 100644
 --- a/src/ui/transfer.rs
 +++ b/src/ui/transfer.rs
-@@ -202,12 +202,12 @@ fn setup(app: &mut App, ui: &mut Ui) {
+@@ -27,6 +27,9 @@ pub struct Setup {
+     name_for: Option<Source>,
+     /// For Liked Songs (or a playlist called Likes): add to Liked Music instead of a playlist.
+     to_liked: bool,
++    /// Keep the songs in Seven itself (a local playlist) instead of in the account.
++    /// Always the case with no YouTube Music account.
++    local: bool,
+     /// Running list filter.
+     tab: Tab,
+     /// The candidate chosen for the doubt on screen: (doubt, candidate).
+@@ -202,20 +205,9 @@ fn setup(app: &mut App, ui: &mut Ui) {
          ui.label(RichText::new("Transfer from Spotify").font(theme::bold(30.0)).color(theme::text()));
      });
      ui.add_space(4.0);
@@ -11194,14 +11576,21 @@ index 821455d..c3f7631 100644
 +    dim(ui, "Copy your Liked Songs or any playlist into your library. It runs in the background, so you can keep listening.");
      ui.add_space(18.0);
  
-     if !app.logged_in {
-         settings_card(ui, |ui| {
+-    if !app.logged_in {
+-        settings_card(ui, |ui| {
 -            setting_row(ui, "Sign in to YouTube Music first", Some("The songs go into your YouTube Music account."), |ui| {
-+            setting_row(ui, "Sign in first", Some("The songs go into your account."), |ui| {
-                 if pill(ui, "Go to Settings", None, true).clicked() {
-                     app.actions.push(Action::Go(Page::Settings));
-                 }
-@@ -279,7 +279,7 @@ fn setup(app: &mut App, ui: &mut Ui) {
+-                if pill(ui, "Go to Settings", None, true).clicked() {
+-                    app.actions.push(Action::Go(Page::Settings));
+-                }
+-            });
+-        });
+-        return;
+-    }
+-
+     // An earlier transfer that stopped part way.
+     let resumable = xfer.resumable.lock().unwrap().clone();
+     if let Some(r) = resumable {
+@@ -279,7 +271,7 @@ fn setup(app: &mut App, ui: &mut Ui) {
                          // stretch the page.
                          let row = 64.0 + ui.spacing().item_spacing.y;
                          let h = row * library.len().min(5) as f32 - ui.spacing().item_spacing.y;
@@ -11210,25 +11599,113 @@ index 821455d..c3f7631 100644
                              .id_salt("xfer-library")
                              .auto_shrink([false, true])
                              .min_scrolled_height(h)
-@@ -511,7 +511,7 @@ fn destination(app: &mut App, ui: &mut Ui, chosen: Option<&Entry>, accent: Color
-     if liked_offer {
-         small_caps(ui, "3 · WHERE SHOULD THEY GO?");
-         for (to_liked, title, desc) in [
--            (true, "Add to your Liked Music", "Likes each song on YouTube Music, in Spotify's order. Songs you already like stay as they are."),
-+            (true, "Add to your Liked Music", "Likes each song in your library, in Spotify's order. Songs you already like stay as they are."),
-             (false, "Make a new playlist", "A private playlist with these songs."),
-         ] {
-             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::click());
-@@ -533,7 +533,7 @@ fn destination(app: &mut App, ui: &mut Ui, chosen: Option<&Entry>, accent: Color
+@@ -400,7 +392,14 @@ fn setup(app: &mut App, ui: &mut Ui) {
+     if start && let Some(c) = chosen {
+         // (YTM_TRANSFER_START=liked tests Liked Music with any playlist.)
+         let liked = app.xfer.to_liked && (likes_like(&c) || super::dev_var("YTM_TRANSFER_START") == Some("liked"));
+-        let dest = if liked { Dest::Liked } else { Dest::Playlist(app.xfer.name.trim().to_owned()) };
++        let name = app.xfer.name.trim().to_owned();
++        let dest = if app.xfer.local || !app.logged_in {
++            Dest::Local(name)
++        } else if liked {
++            Dest::Liked
++        } else {
++            Dest::Playlist(name)
++        };
+         xfer.start(&app.backend, c.source.clone(), dest, false);
+         app.xfer.tab = Tab::All;
+         app.xfer.pick = None;
+@@ -507,34 +506,47 @@ fn destination(app: &mut App, ui: &mut Ui, chosen: Option<&Entry>, accent: Color
          }
-         ui.add_space(10.0);
+         app.xfer.name_for = src;
+     }
+-    let liked_offer = chosen.is_some_and(likes_like);
++    let signed = app.logged_in;
++    // Without a YouTube Music account the only place for the songs is Seven itself.
++    if !signed {
++        app.xfer.local = true;
++    }
++    let liked_offer = signed && chosen.is_some_and(likes_like);
++    small_caps(ui, "3 · WHERE SHOULD THEY GO?");
++    let mut options: Vec<(u8, &str, &str)> = vec![(0, "Save in Seven", "A playlist kept on this device. No YouTube Music account needed.")];
+     if liked_offer {
+-        small_caps(ui, "3 · WHERE SHOULD THEY GO?");
+-        for (to_liked, title, desc) in [
+-            (true, "Add to your Liked Music", "Likes each song on YouTube Music, in Spotify's order. Songs you already like stay as they are."),
+-            (false, "Make a new playlist", "A private playlist with these songs."),
+-        ] {
+-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::click());
+-            let resp = named(resp, title).on_hover_cursor(egui::CursorIcon::PointingHand);
+-            let on = theme::anim_bool(ui.ctx(), resp.id.with("on"), app.xfer.to_liked == to_liked, 0.15);
+-            let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
+-            ui.painter().rect_filled(rect, 10.0, theme::glass(0.03 * h + 0.05 * on));
+-            radio(ui, pos2(rect.left() + 18.0, rect.center().y), on, accent);
+-            let x = rect.left() + 38.0;
+-            text_at(ui, pos2(x, rect.top() + 11.0), title, theme::semibold(14.5), theme::text(), rect.width() - 46.0);
+-            let g = widgets::galley_wrapped(ui, desc, theme::regular(12.5), theme::text_dim(), rect.width() - 46.0, 2);
+-            ui.painter().galley(pos2(x, rect.top() + 31.0), g, theme::text_dim());
+-            if resp.clicked() {
+-                app.xfer.to_liked = to_liked;
+-            }
+-        }
+-        if app.xfer.to_liked {
+-            return;
+-        }
+-        ui.add_space(10.0);
++        options.push((1, "Add to your Liked Music", "Likes each song in your library, in Spotify's order. Songs you already like stay as they are."));
++    }
++    if signed {
++        options.push((2, "Make a new playlist", "A private YouTube Music playlist with these songs."));
++    }
++    let now = if app.xfer.local {
++        0
++    } else if app.xfer.to_liked && liked_offer {
++        1
      } else {
 -        small_caps(ui, "3 · NEW YOUTUBE MUSIC PLAYLIST");
-+        small_caps(ui, "3 · NEW PLAYLIST");
++        2
++    };
++    for (kind, title, desc) in options {
++        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 62.0), Sense::click());
++        let resp = named(resp, title).on_hover_cursor(egui::CursorIcon::PointingHand);
++        let on = theme::anim_bool(ui.ctx(), resp.id.with("on"), now == kind, 0.15);
++        let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
++        ui.painter().rect_filled(rect, 10.0, theme::glass(0.03 * h + 0.05 * on));
++        radio(ui, pos2(rect.left() + 18.0, rect.center().y), on, accent);
++        let x = rect.left() + 38.0;
++        text_at(ui, pos2(x, rect.top() + 11.0), title, theme::semibold(14.5), theme::text(), rect.width() - 46.0);
++        let g = widgets::galley_wrapped(ui, desc, theme::regular(12.5), theme::text_dim(), rect.width() - 46.0, 2);
++        ui.painter().galley(pos2(x, rect.top() + 31.0), g, theme::text_dim());
++        if resp.clicked() {
++            app.xfer.local = kind == 0;
++            app.xfer.to_liked = kind == 1;
++        }
      }
++    if now == 1 {
++        return;
++    }
++    ui.add_space(10.0);
      dim(ui, "Name");
      ui.add_space(6.0);
-@@ -613,7 +613,7 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
+     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
+@@ -550,7 +562,7 @@ fn destination(app: &mut App, ui: &mut Ui, chosen: Option<&Entry>, accent: Color
+             .desired_width(inner.width()),
+     );
+     ui.add_space(10.0);
+-    dim(ui, "Private · only you can see it");
++    dim(ui, if now == 0 { "Kept on this device · no account needed" } else { "Private · only you can see it" });
+ }
+ 
+ // ------------------------------------------------------------------- 2. running
+@@ -569,6 +581,7 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
+         Phase::Saving => match &job.dest {
+             Dest::Liked => "Adding to your Liked Music".to_owned(),
+             Dest::Playlist(_) => "Creating the playlist".to_owned(),
++            Dest::Local(_) => "Saving the playlist".to_owned(),
+         },
+         _ => format!("Copying {}", job.name),
+     };
+@@ -613,7 +626,7 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
          Phase::Saving if job.waiting => ("…".to_owned(), "waiting for the likes you're changing to finish".to_owned(), 0.0, None),
          Phase::Saving if let Some((done, of)) = job.redo => (
              fmt_n(done),
@@ -11237,7 +11714,15 @@ index 821455d..c3f7631 100644
              done as f32 / of.max(1) as f32,
              Some("checking Liked Music".to_owned()),
          ),
-@@ -635,7 +635,7 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
+@@ -622,6 +635,7 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
+             match job.dest {
+                 Dest::Liked => format!("of {} songs liked", fmt_n(job.saving.1)),
+                 Dest::Playlist(_) => format!("of {} songs added", fmt_n(job.saving.1)),
++                Dest::Local(_) => format!("of {} songs saved", fmt_n(job.saving.1)),
+             },
+             job.saving.0 as f32 / job.saving.1.max(1) as f32,
+             None,
+@@ -635,7 +649,7 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
          Some("paused".to_owned())
      } else if limited && job.phase.running() {
          // YouTube Music refused requests: everything waits a little, then carries on.
@@ -11246,7 +11731,7 @@ index 821455d..c3f7631 100644
      } else {
          eta
      };
-@@ -664,7 +664,7 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
+@@ -664,11 +678,12 @@ fn running(app: &mut App, ui: &mut Ui, _now: f64) {
                  Some(s) => format!("Read from Spotify · {s:.1} s"),
                  None => "Read from Spotify".to_owned(),
              }),
@@ -11255,7 +11740,12 @@ index 821455d..c3f7631 100644
              (Phase::Checking, "Check doubtful songs".to_owned()),
              (Phase::Saving, match &job.dest {
                  Dest::Liked => "Add to Liked Music".to_owned(),
-@@ -813,7 +813,7 @@ fn list_header(ui: &mut Ui) {
+                 Dest::Playlist(_) => "Create playlist".to_owned(),
++                Dest::Local(_) => "Save in Seven".to_owned(),
+             }),
+         ];
+         let order = |p: &Phase| match p {
+@@ -813,7 +828,7 @@ fn list_header(ui: &mut Ui) {
      let (num, sp, _, yt, status) = columns(rect);
      let c = theme::text_faint();
      let f = theme::bold(11.0);
@@ -11264,7 +11754,7 @@ index 821455d..c3f7631 100644
          ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, t, f.clone(), c);
      }
  }
-@@ -957,7 +957,7 @@ fn review(app: &mut App, ui: &mut Ui) {
+@@ -957,7 +972,7 @@ fn review(app: &mut App, ui: &mut Ui) {
                      const ROW: f32 = 46.0;
                      let list_h = ui.available_height();
                      let n = if app.xfer.show_matched { matched.len() } else { total };
@@ -11273,7 +11763,7 @@ index 821455d..c3f7631 100644
                      // Keep the song on screen in view when it changes.
                      if !app.xfer.show_matched && app.xfer.scrolled_to != Some(at) {
                          app.xfer.scrolled_to = Some(at);
-@@ -1031,16 +1031,16 @@ fn review(app: &mut App, ui: &mut Ui) {
+@@ -1031,16 +1046,16 @@ fn review(app: &mut App, ui: &mut Ui) {
                  ui.painter().rect_filled(line, 0.0, theme::glass(0.10));
                  ui.add_space(12.0);
                  ui.horizontal(|ui| {
@@ -11293,7 +11783,7 @@ index 821455d..c3f7631 100644
                      .id_salt(("xfer-cands", at))
                      .auto_shrink([false, false])
                      .min_scrolled_height(room)
-@@ -1057,7 +1057,7 @@ fn review(app: &mut App, ui: &mut Ui) {
+@@ -1057,7 +1072,7 @@ fn review(app: &mut App, ui: &mut Ui) {
                                  dim(ui, "Finding other versions…");
                              });
                          } else if d.candidates.is_empty() && current_label.is_none() {
@@ -11302,7 +11792,24 @@ index 821455d..c3f7631 100644
                          }
                          for (k, c) in d.candidates.iter().enumerate() {
                              if candidate_row(ui, c, d.videos[k], current == Some(k), picked == Some(k), accent, &mut acts) {
-@@ -1297,7 +1297,7 @@ fn done(app: &mut App, ui: &mut Ui) {
+@@ -1257,7 +1272,7 @@ fn done(app: &mut App, ui: &mut Ui) {
+     let cover: Vec<Thumb> = job.results.iter().find_map(|r| r.track().map(|t| t.thumbs.clone())).unwrap_or_default();
+     let title = match &job.dest {
+         Dest::Liked => "Liked Music".to_owned(),
+-        Dest::Playlist(t) => t.clone(),
++        Dest::Playlist(t) | Dest::Local(t) => t.clone(),
+     };
+     let secs = sum.elapsed.as_secs();
+     let line = match &job.dest {
+@@ -1265,6 +1280,7 @@ fn done(app: &mut App, ui: &mut Ui) {
+         Dest::Liked => format!("{} songs liked · finished in {}", fmt_n(sum.added), fmt_secs(secs)),
+         Dest::Playlist(_) if sum.playlists.len() > 1 => format!("{} private playlists · {} songs · finished in {}", sum.playlists.len(), fmt_n(sum.added), fmt_secs(secs)),
+         Dest::Playlist(_) => format!("Private playlist · {} songs · finished in {}", fmt_n(sum.added), fmt_secs(secs)),
++        Dest::Local(_) => format!("Saved in Seven · {} songs · finished in {}", fmt_n(sum.added), fmt_secs(secs)),
+     };
+     ui.horizontal(|ui| {
+         let (img, _) = ui.allocate_exact_size(vec2(120.0, 120.0), Sense::hover());
+@@ -1297,7 +1313,7 @@ fn done(app: &mut App, ui: &mut Ui) {
      if job.dest == Dest::Liked {
          stats.push((fmt_n(sum.already), "Already liked", false));
      }
@@ -11311,7 +11818,7 @@ index 821455d..c3f7631 100644
      stat_row(ui, &stats, accent);
      ui.add_space(20.0);
  
-@@ -1306,7 +1306,7 @@ fn done(app: &mut App, ui: &mut Ui) {
+@@ -1306,7 +1322,7 @@ fn done(app: &mut App, ui: &mut Ui) {
          .iter()
          .zip(&job.results)
          .filter_map(|(t, r)| match r {
@@ -11320,7 +11827,15 @@ index 821455d..c3f7631 100644
              Search::Skipped => Some((t, "Skipped in review")),
              _ => None,
          })
-@@ -1411,7 +1411,7 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
+@@ -1355,6 +1371,7 @@ fn done(app: &mut App, ui: &mut Ui) {
+     if open {
+         match (dest, first_playlist) {
+             (Dest::Liked, _) => app.actions.push(Action::Go(Page::Library(LibTab::Songs))),
++            (Dest::Local(_), Some(id)) => app.actions.push(Action::Go(Page::LocalPlaylist(id))),
+             (_, Some(id)) => app.actions.push(Action::Open(Target::Playlist(id))),
+             _ => {}
+         }
+@@ -1411,7 +1428,7 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
          let x = b.right() + 16.0;
          let tw = rect.right() - x - 120.0;
          ui.painter().text(pos2(x, rect.center().y - 10.0), Align2::LEFT_CENTER, "Transfer from Spotify", theme::semibold(14.5), theme::text());
@@ -11329,7 +11844,7 @@ index 821455d..c3f7631 100644
          ui.painter().galley(pos2(x, rect.center().y + 2.0), g, theme::text_dim());
          let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::right_to_left(egui::Align::Center)));
          open = pill(&mut child, "Open", None, true).clicked();
-@@ -1419,6 +1419,13 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
+@@ -1419,6 +1436,13 @@ pub fn settings_section(app: &mut App, ui: &mut Ui) {
          spotify_account_row(app, ui, &account, false);
          super::pages::divider(ui);
          token_login(app, ui, &account);
@@ -11343,8 +11858,23 @@ index 821455d..c3f7631 100644
      });
      if open {
          app.actions.push(Action::Go(Page::Transfer));
+@@ -1552,9 +1576,11 @@ pub fn poll(app: &mut App, ctx: &egui::Context, now: f64) {
+     match &phase {
+         Some(Phase::Review) if !on_page => app.toast(format!("Spotify transfer: {} songs need a look", fmt_n(doubts))),
+         Some(Phase::Done) => {
+-            // Liked Music and the sidebar's playlists changed.
+-            app.request_library();
+-            app.request_liked(true);
++            // Liked Music and the sidebar's playlists changed (with an account to ask).
++            if app.logged_in {
++                app.request_library();
++                app.request_liked(true);
++            }
+             if !on_page {
+                 app.toast(format!("Finished copying {name} from Spotify"));
+             }
 diff --git a/src/ui/widgets.rs b/src/ui/widgets.rs
-index f44bea1..2d9ef81 100644
+index f44bea1..f9d8b61 100644
 --- a/src/ui/widgets.rs
 +++ b/src/ui/widgets.rs
 @@ -88,6 +88,43 @@ pub fn text_at(ui: &Ui, pos: Pos2, text: &str, font: egui::FontId, color: Color3
@@ -11471,6 +12001,15 @@ index f44bea1..2d9ef81 100644
      let art_h = width * shape.aspect();
      let (rect, resp) = ui.allocate_exact_size(vec2(width, shape.height(width)), Sense::click());
      if !ui.is_rect_visible(rect) {
+@@ -614,7 +699,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+     // card must stay "hovered" while the pointer is on it or the button would vanish.
+     // Its own menu holding the tile open, the way the site keeps the mark lit while its
+     // menu is up.
+-    let menu_up = egui::Popup::is_id_open(ui.ctx(), resp.id.with("more-hover").with("popup"));
++    let menu_up = egui::Popup::is_id_open(ui.ctx(), resp.id.with("more-hover").with("popup")) || egui::Popup::is_id_open(ui.ctx(), egui::Id::new("__egui::context_menu"));
+     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.contains_pointer() || menu_up, 0.22);
+     let img = Rect::from_min_size(rect.min, vec2(width, art_h));
+     let radius = if c.round {
 @@ -623,9 +708,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          theme::card_radius().min(art_h / 2.0).min(width / 2.0)
      };
@@ -11483,7 +12022,7 @@ index f44bea1..2d9ef81 100644
      }
      // The motion sleeve plays over the still, under the hover shade and play button.
      if let Some(s) = sprite {
-@@ -646,21 +731,25 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -646,33 +731,42 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      let rise = 6.0 * (1.0 - h);
      let poster = shape == Shape::Poster;
      let edge = inset + disc / 2.0;
@@ -11497,23 +12036,66 @@ index f44bea1..2d9ef81 100644
 +        img.center() + vec2(0.0, rise)
      };
      let mut play_hit = false;
-     let mut more: Option<Response> = None;
+-    let mut more: Option<Response> = None;
++    let mut more_hit = false;
      if h > 0.01 {
 -        let prect = Rect::from_center_size(pc, Vec2::splat(disc + 4.0));
+-        let p = ui.interact(prect, resp.id.with("play"), Sense::click());
 +        let prect = Rect::from_center_size(pc, Vec2::splat(pd + 4.0));
-         let p = ui.interact(prect, resp.id.with("play"), Sense::click());
++        // Hover only: a click widget here would swallow the tile's right click. The tile
++        // sees every click, and the position says whether it landed on the button.
++        let p = ui.interact(prect, resp.id.with("play"), Sense::hover());
          let playing = active == Some(true);
          let p = named(p, &format!("{} {}", if playing { "Pause" } else { "Play" }, c.title)).on_hover_cursor(egui::CursorIcon::PointingHand);
          let ph = theme::anim_bool(ui.ctx(), p.id.with("h"), p.hovered(), 0.12);
 -        ui.painter().circle_filled(pc, disc / 2.0 + 2.0 * ph, theme::shade(0.62 * h));
 -        play_pause_glyph(ui, pc, disc * 0.23, theme::with_alpha(Color32::WHITE, h), playing);
+-        play_hit = p.clicked();
 +        let swell = if poster { 1.0 } else { 0.8 + 0.2 * h };
 +        ui.painter().circle_filled(pc, (pd / 2.0 + 2.0 * ph) * swell, theme::shade(0.62 * h));
 +        play_pause_glyph(ui, pc, pd * 0.23 * swell, theme::with_alpha(Color32::WHITE, h), playing);
-         play_hit = p.clicked();
++        play_hit = resp.clicked() && resp.interact_pointer_pos().is_some_and(|q| prect.contains(q));
          if !poster {
              let mc = img.right_bottom() + vec2(-edge, -edge + rise);
-@@ -724,6 +813,12 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+-            let mrect = Rect::from_center_size(mc, Vec2::splat(disc + 4.0));
++            // A roomy target: the mark sits in a corner, where a small one is easy to miss.
++            let mrect = Rect::from_center_size(mc, Vec2::splat((disc + 12.0).max(36.0)));
+             let m = ui.interact(mrect, resp.id.with("more-hover"), Sense::click());
+             let m = named(m, "Options").on_hover_cursor(egui::CursorIcon::PointingHand);
+             let mh = theme::anim_bool(ui.ctx(), m.id.with("h"), m.hovered(), 0.12);
+             ui.painter().circle_filled(mc, disc / 2.0, theme::shade(0.58 * h));
+             super::glyphs::draw(ui, mc, super::glyphs::box_for(super::glyphs::ELLIPSIS, disc * 0.3), super::glyphs::ELLIPSIS, theme::with_alpha(Color32::WHITE, h * (0.8 + 0.2 * mh)));
+-            if m.clicked() {
+-                more = Some(m);
+-            }
++            more_hit = m.clicked();
++            // Shown every frame while open (as on the song rows), and a right click on the
++            // mark opens the same menu rather than doing nothing.
++            menu_popup(egui::Popup::menu(&m), MENU_W, |ui| card_menu_contents(ui, c, liked, acts));
++            menu_popup(egui::Popup::context_menu(&m), MENU_W, |ui| card_menu_contents(ui, c, liked, acts));
+         }
+     }
+     let tcolor = theme::text();
+@@ -692,9 +786,6 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+         linked_text(ui, pos2(rect.left(), sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::text_dim(), width, acts);
+     }
+     // The site carries no options mark in the caption: the one over the artwork is the menu.
+-    if let Some(ref m) = more {
+-        menu_popup(egui::Popup::menu(m), MENU_W, |ui| card_menu_contents(ui, c, liked, acts));
+-    }
+     // Right-click anywhere on the tile opens the same menu.
+     menu_popup(egui::Popup::context_menu(&resp), MENU_W, |ui| card_menu_contents(ui, c, liked, acts));
+ 
+@@ -704,7 +795,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+             Target::Song(t) => acts.push(Action::Radio(t.clone())),
+             t => acts.push(Action::PlayCollection(t.clone(), false)),
+         }
+-    } else if resp.clicked() && more.is_none() {
++    } else if resp.clicked() && !more_hit {
+         acts.push(Action::Open(c.target.clone()));
+     }
+ }
+@@ -724,6 +815,12 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
              if menu_action(ui, None, "Open") {
                  acts.push(Action::Open(t.clone()));
              }
@@ -11526,7 +12108,7 @@ index f44bea1..2d9ef81 100644
              ui.separator();
              if menu_action(ui, None, "Copy link") {
                  acts.push(Action::Share(t.clone()));
-@@ -861,7 +956,7 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
+@@ -861,7 +958,7 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
          // The popup's own frame padding: the rows have to fit inside it, not just in the window.
          let pad = egui::Frame::popup(ui.style()).total_margin().sum().y;
          let max_h = (room - pad - 6.0).max(96.0);
@@ -11535,7 +12117,7 @@ index f44bea1..2d9ef81 100644
      });
  }
  
-@@ -1201,7 +1296,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
+@@ -1201,7 +1298,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
          (sub, _) => sub,
      };
      let title_y = if sub.is_some() { cy - 18.0 } else { cy - 9.0 };
