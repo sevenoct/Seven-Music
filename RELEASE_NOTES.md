@@ -8,4 +8,5 @@
 - **Home greeting turns into "Home":** scroll down and the greeting ("Good evening, ...") climbs to the top, shrinks and thins out while the word Home comes up in its place, and stays pinned there.
 - **Shortcuts card tidied:** each key now sits right beside its own label instead of out at the far edge next to the other column's words. There is a small close mark at the top right, and a click anywhere closes the card. ? or / still opens and closes it, and Esc works too.
 - **Minimize the update:** while a new version downloads, the update dialog has a Minimize button. The download carries on in a small card at the bottom right (with a progress bar and a button to bring the dialog back) and the app stays usable. When it's here the card offers Restart; it never restarts by itself while minimized.
+- **Match Windows volume (Settings > Playback):** a new switch, off by default. On, the player's volume and the Windows volume follow each other: turn Windows down and the player's slider goes down, move the player's slider and Windows follows. Off, they stay separate as before. Turning it on starts from Windows' current volume.
 
