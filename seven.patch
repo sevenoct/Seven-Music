@@ -8499,10 +8499,10 @@ index 0000000..7b26eb6
 +}
 diff --git a/src/ui/onboarding.rs b/src/ui/onboarding.rs
 new file mode 100644
-index 0000000..14c84e6
+index 0000000..0f8ea9e
 --- /dev/null
 +++ b/src/ui/onboarding.rs
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,232 @@
 +//! The first launch, and only the first: a welcome, the terms of use, an offer to bring
 +//! playlists over from Spotify (with or without a YouTube Music account), and a name and photo.
 +//! Whoever already used Seven never sees it: see `App::new` for who is new.
@@ -8552,28 +8552,31 @@ index 0000000..14c84e6
 +        ctx.request_repaint();
 +    }
 +    let screen = ctx.content_rect();
-+    let accent = app.accent_color();
 +    // Always the dark look, whatever the pages are wearing.
 +    let pages_light = theme::set_mode(ctx, false);
 +    let mut go: Option<Step> = None;
 +    let mut finish = false;
 +    egui::Area::new(egui::Id::new("onboarding")).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
 +        ui.set_clip_rect(screen);
-+        // The whole window, so nothing behind it can be reached.
-+        let (rect, bg) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
-+        ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(12, 12, 16));
-+        for i in 0..7 {
-+            let f = i as f32 / 6.0;
-+            ui.painter().circle_filled(pos2(rect.left() + rect.width() * 0.18, rect.top() + rect.height() * 0.2), 120.0 + 260.0 * f, theme::with_alpha(accent, 0.035));
-+        }
-+        let col_w = (rect.width() - 64.0).clamp(280.0, 560.0);
-+        let col = Rect::from_min_max(pos2(rect.center().x - col_w / 2.0, rect.top() + 64.0), pos2(rect.center().x + col_w / 2.0, rect.bottom() - 40.0));
++        // The whole window is a scrim, so nothing behind the card can be reached. The card has
++        // no close mark and no minimize: the flow is gone only once it is finished.
++        let (rect, _scrim) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
++        ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(215));
++        // A dialog, on the large side, and never bigger than the window.
++        let card = Rect::from_center_size(rect.center() + vec2(0.0, 10.0), vec2((rect.width() - 48.0).min(860.0), (rect.height() - 110.0).min(640.0)).max(vec2(280.0, 320.0)));
++        ui.painter().rect_filled(card.translate(vec2(0.0, 8.0)).expand(6.0), 34.0, Color32::from_black_alpha(120));
++        // OLED black, with a thin rim so the edge still reads against the scrim.
++        ui.painter().rect_filled(card, 28.0, Color32::BLACK);
++        ui.painter().rect_stroke(card, 28.0, egui::Stroke::new(1.0, Color32::from_white_alpha(30)), egui::StrokeKind::Inside);
++        let col = card.shrink2(vec2(48.0, 40.0));
 +        let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(col).layout(egui::Layout::top_down(egui::Align::Min)));
++        cu.set_clip_rect(card.shrink(1.0));
 +        cu.multiply_opacity(k);
 +        match step {
 +            Step::Welcome => {
 +                welcome(&mut cu, col, now);
-+                if bg.clicked() {
++                // Anywhere on the card goes on.
++                if ui.interact(card, egui::Id::new("onboarding-welcome"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
 +                    go = Some(Step::Terms);
 +                }
 +            }
@@ -8583,7 +8586,7 @@ index 0000000..14c84e6
 +                }
 +            }
 +            Step::Import => {
-+                if import(app, &mut cu, rect, now) {
++                if import(app, &mut cu, card, now) {
 +                    go = Some(Step::Profile);
 +                }
 +            }
@@ -8686,7 +8689,7 @@ index 0000000..14c84e6
 +    }
 +    // The transfer itself, in the window's width, with a way on that is always in reach.
 +    let bar_h = 64.0;
-+    let area = Rect::from_min_max(pos2(screen.left() + 24.0, screen.top() + 52.0), pos2(screen.right() - 24.0, screen.bottom() - bar_h));
++    let area = Rect::from_min_max(pos2(screen.left() + 24.0, screen.top() + 28.0), pos2(screen.right() - 24.0, screen.bottom() - bar_h));
 +    let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::top_down(egui::Align::Min)));
 +    cu.set_clip_rect(area);
 +    egui::ScrollArea::vertical().auto_shrink([false, false]).show(&mut cu, |ui| {
