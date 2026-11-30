@@ -1,5 +1,8 @@
 ## What's new
 
+- **About Seven card matches the rest of Settings:** it now uses the same soft grey glass as the other Settings cards instead of the near-black fill.
+- **No more flash when switching playlists:** opening another playlist, album or artist from the sidebar used to show the new page dimmed to a faint ghost for a moment before it came up, which looked like a blink. Between these pages the new one now appears at full strength straight away, and only the glow behind it cross-fades. Moving in from other pages (Home, Library, Settings) keeps the soft entrance.
+- **Settings uses the whole width:** the page is no longer a narrow column in the middle. It now starts right beside the sidebar and runs all the way across to the right edge of your profile picture, and the title, search box and every section line up with it.
 - **Every row in the sidebar list can be moved anywhere:** pins, pinned songs and playlists used to be three separate lists that could only be reordered inside themselves, so a row from another list (often the third one) looked stuck. They are one list now: drag any row past any other and Seven remembers the order. Edge scrolling still only starts when you drag past the very edge, toward it.
 - **A dragged pin lands at once:** when you let go, it settles in its new place right away, with no odd glide back and forth.
 - **Playlist colours blend instead of jumping:** moving from one playlist or album to another no longer flashes the glow behind the page. The old colours stay while the new page loads, then cross-fade into the new cover's colours over about a second, the way the player's background does when the song changes.
