@@ -11207,10 +11207,10 @@ index 0000000..80bdf75
 +}
 diff --git a/src/ui/tabbar.rs b/src/ui/tabbar.rs
 new file mode 100644
-index 0000000..1873f2b
+index 0000000..feaf0a9
 --- /dev/null
 +++ b/src/ui/tabbar.rs
-@@ -0,0 +1,724 @@
+@@ -0,0 +1,741 @@
 +//! The floating tab bar, after Mochy Music's Android navigation bar.
 +//!
 +//! A stadium of dark frosted glass hung above the player. One glyph per tab, outline
@@ -11600,6 +11600,8 @@ index 0000000..1873f2b
 +    let mine = carry.is_some_and(|c| c.group == group && c.from == i);
 +    let id = (group, key.to_owned());
 +    let carried = mine && resp.dragged();
++    // This group has a row that is being let go of this frame.
++    let ending = carry.is_some_and(|c| c.group == group) && ctx.input(|i| i.pointer.any_released());
 +    let rel = if carried {
 +        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
 +        let y = ctx.pointer_latest_pos().map_or(cell.center().y, |p| p.y);
@@ -11615,12 +11617,21 @@ index 0000000..1873f2b
 +            Some(c) if c.group == group && c.from > c.to && i >= c.to && i < c.from => ROW,
 +            _ => 0.0,
 +        };
-+        theme::anim(ctx, &id, i as f32 * ROW + shift, 0.16)
++        // The frame the finger comes up: every row of the group is put straight where it
++        // will stand (the carried one at the place it was dropped on) with no glide, so it
++        // lands at once instead of flying back to its old slot and out again.
++        let target = match *carry {
++            Some(c) if ending && mine => c.to as f32 * ROW,
++            _ => i as f32 * ROW + shift,
++        };
++        theme::anim(ctx, &id, target, if ending { 0.0 } else { 0.16 })
 +    };
++    // The carry stays set until the whole rail has been drawn this frame (see `bar`), so the
++    // rows after this one keep stepping aside too and nothing flickers as it is let go.
 +    if mine && resp.drag_stopped() {
-+        *dropped = carry.take();
++        *dropped = *carry;
 +    }
-+    let lift = theme::anim_bool(ctx, (group, key.to_owned(), "lift"), carried, 0.12);
++    let lift = theme::anim_bool(ctx, (group, key.to_owned(), "lift"), carried, if ending { 0.0 } else { 0.12 });
 +    (Rect::from_min_size(pos2(cell.left(), top + rel), cell.size()), lift)
 +}
 +
@@ -11760,14 +11771,17 @@ index 0000000..1873f2b
 +                if carry.is_some() && !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) {
 +                    carry = None;
 +                }
-+                // Carrying a row to the rail's edge scrolls it.
++                // Carrying a row past the rail's edge scrolls it. The rail can be only a few
++                // rows tall, so the strip is thin and the finger must have travelled toward
++                // that edge: picking up a row that happens to sit near it must not scroll.
 +                if carry.is_some()
 +                    && let Some(p) = ctx.pointer_latest_pos()
 +                {
-+                    let edge = 30.0;
-+                    if p.y < area.top() + edge {
++                    let edge = (area.height() * 0.08).clamp(6.0, 16.0);
++                    let from_y = ctx.input(|i| i.pointer.press_origin()).map_or(p.y, |o| o.y);
++                    if p.y < area.top() + edge && p.y < from_y - 8.0 {
 +                        ui.scroll_with_delta(vec2(0.0, 10.0));
-+                    } else if p.y > area.bottom() - edge {
++                    } else if p.y > area.bottom() - edge && p.y > from_y + 8.0 {
 +                        ui.scroll_with_delta(vec2(0.0, -10.0));
 +                    }
 +                    ctx.request_repaint();
@@ -11881,6 +11895,9 @@ index 0000000..1873f2b
 +                }
 +            });
 +    });
++    if dropped.is_some() {
++        carry = None;
++    }
 +    ctx.data_mut(|d| d.insert_temp(carry_id, carry));
 +    // A row let go in a new place: the order is kept (it is saved with the other settings).
 +    if let Some(m) = dropped {

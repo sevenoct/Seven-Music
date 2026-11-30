@@ -1,5 +1,7 @@
 ## What's new
 
+- **Pinned items in the sidebar can all be dragged now:** items from the third one down could not be reordered, because carrying them started scrolling the narrow list instead. The edge scrolling now only starts when you drag past the very edge, toward it.
+- **A dragged pin lands at once:** when you let go, it settles in its new place right away, with no odd glide back and forth.
 - **Quieter, cleaner notifications:** the little messages at the bottom (such as "Playlist deleted" or "Import successful") are now a slim dark pill in the same glass as the player bar, with a thin edge and softer shadow. A small dot in front tells the kind at a glance: red for a failure, green for something done, grey for everything else.
 - **Seven has its own data folder:** settings, downloads and caches now live in a folder called **Seven Music** instead of ytm-rs. The first launch moves everything over by itself, so your settings, playlists and sign-in stay. The log files are now seven.log and seven.prev.log.
 - **No more "Verifying lyrics access" window:** that small window never pops up now. The check runs fully in the background; if it can't pass by itself it gives up quietly after a few seconds and the other lyrics sources carry on.
