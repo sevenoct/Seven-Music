@@ -1,5 +1,6 @@
 ## What's new
 
+- **Playlist cover no longer blinks between playlists:** the big cover at the top of a playlist or album used to show a grey empty square for a split second while the new picture loaded, then pop in. Now the previous cover stays up until the new one has arrived, and then dissolves into it.
 - **About Seven card matches the rest of Settings:** it now uses the same soft grey glass as the other Settings cards instead of the near-black fill.
 - **No more flash when switching playlists:** opening another playlist, album or artist from the sidebar used to show the new page dimmed to a faint ghost for a moment before it came up, which looked like a blink. Between these pages the new one now appears at full strength straight away, and only the glow behind it cross-fades. Moving in from other pages (Home, Library, Settings) keeps the soft entrance.
 - **Settings uses the whole width:** the page is no longer a narrow column in the middle. It now starts right beside the sidebar and runs all the way across to the right edge of your profile picture, and the title, search box and every section line up with it.
