@@ -1,5 +1,6 @@
 ## What's new
 
+- **Flash between playlists, last pieces:** the glow behind a playlist no longer shrinks for a split second as the new page opens (it takes its width from the window's panel instead of the page's fresh scroll area), and any page that follows another now opens at full strength with no dim and no slide, not only playlist to playlist. Home keeps its own entrance.
 - **Colour glow behind playlists can no longer drop out for a frame:** a last split-second dark flash when moving between playlists came from the glow behind the page. It now ignores a one-frame layout glitch as a page opens, tells "switching between two playlists" from "coming back after a pause" by counting frames instead of seconds, and its cross-fade no longer darkens halfway through.
 - **Playlist cover no longer blinks between playlists:** the big cover at the top of a playlist or album used to show a grey empty square for a split second while the new picture loaded, then pop in. Now the previous cover stays up until the new one has arrived, and then dissolves into it.
 - **About Seven card matches the rest of Settings:** it now uses the same soft grey glass as the other Settings cards instead of the near-black fill.
