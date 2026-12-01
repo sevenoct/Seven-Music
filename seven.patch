@@ -1933,10 +1933,47 @@ index 0b67938..5910aaf 100644
              let showing = if current.as_os_str().is_empty() { exe.to_owned() } else { current };
              if same_file(&showing, icon) && index == 0 {
 diff --git a/src/audio.rs b/src/audio.rs
-index b0afd9a..7314d37 100644
+index b0afd9a..e9a7324 100644
 --- a/src/audio.rs
 +++ b/src/audio.rs
-@@ -1509,6 +1509,12 @@ fn run(
+@@ -795,7 +795,8 @@ fn build_seek(j: SeekJob, tx: &Sender<AudioCmd>, events: &Sender<AudioEvent>) {
+                 let _ = events.send(AudioEvent::Interrupted { generation, at: pos, reason });
+             }
+             None => {
+-                let _ = events.send(AudioEvent::Error(format!("Seek failed: {e}")));
++                log::warn!("audio: seek failed: {e}");
++                let _ = events.send(AudioEvent::Error("Couldn't jump to that point".into()));
+             }
+         },
+     }
+@@ -1119,7 +1120,7 @@ fn run(
+ ) {
+     let mut output = Output::new(tx.clone(), &status, device);
+     if output.sink.is_none() {
+-        let _ = events.send(AudioEvent::Error("No audio output device".into()));
++        let _ = events.send(AudioEvent::Error("No sound output found. Check your speakers or headphones.".into()));
+         wake();
+     }
+     let mut player = Player::connect_new(&output.mixer);
+@@ -1198,7 +1199,7 @@ fn run(
+                         }
+                         Err((back, e)) => {
+                             log::warn!("audio: bit-perfect unavailable: {e:#}");
+-                            let _ = events.send(AudioEvent::Error(format!("Bit-perfect unavailable: {e}. Playing through Windows' mixer.")));
++                            let _ = events.send(AudioEvent::Error("Bit-perfect isn't available on this device. Using the normal output instead.".into()));
+                             output.open(tx.clone(), &status);
+                             match back {
+                                 Some(d) => decoder = d,
+@@ -1333,7 +1334,7 @@ fn run(
+                         }
+                         Err((back, e)) => {
+                             log::warn!("audio: bit-perfect upgrade unavailable: {e:#}");
+-                            let _ = events.send(AudioEvent::Error(format!("Bit-perfect unavailable: {e}. Playing through Windows' mixer.")));
++                            let _ = events.send(AudioEvent::Error("Bit-perfect isn't available on this device. Using the normal output instead.".into()));
+                             output.open(tx.clone(), &status);
+                             match back {
+                                 Some(d) => decoder = d,
+@@ -1509,6 +1510,12 @@ fn run(
                  // A seekable decoder already indexed the (fully downloaded) file.
                  if seekable && player.try_seek(pos).is_ok() {
                      log::debug!("audio: seek to {pos:?} in place");
@@ -1949,10 +1986,46 @@ index b0afd9a..7314d37 100644
                      status.set_position(pos.as_millis() as u64);
                      status.seek_revision.fetch_add(1, Ordering::Release);
                      continue;
+@@ -1548,7 +1555,7 @@ fn run(
+                     shared = None;
+                     status.bit_perfect.store(false, Ordering::Relaxed);
+                     status.playing.store(false, Ordering::Relaxed);
+-                    let _ = events.send(AudioEvent::Error("Bit-perfect output device was lost".into()));
++                    let _ = events.send(AudioEvent::Error("Your sound device was disconnected".into()));
+                     wake();
+                     continue;
+                 }
 diff --git a/src/backend.rs b/src/backend.rs
-index d672c59..90e175b 100644
+index d672c59..85a61a7 100644
 --- a/src/backend.rs
 +++ b/src/backend.rs
+@@ -194,7 +194,7 @@ impl Req {
+ 
+     /// Background requests fail quietly (logged, no toast).
+     fn quiet(&self) -> bool {
+-        matches!(self, Req::Suggest { .. } | Req::Account | Req::Channels | Req::ServerQueue | Req::Art { .. } | Req::PageArt { .. } | Req::AppleArtist { .. } | Req::AppleFeed(_) | Req::AppleCollection { .. } | Req::AppleCover { .. } | Req::MusicVideo { .. } | Req::ArtistSignature { .. } | Req::CheckHiResSource { .. } | Req::Prefetch { .. } | Req::HomeMore(_) | Req::Moods | Req::Lyrics { .. } | Req::GeniusAbout(_) | Req::AppleAlbumAbout { .. } | Req::Segments { .. } | Req::AiCheck { .. } | Req::BestPart(_) | Req::LyricsExtras { .. })
++        matches!(self, Req::Suggest { .. } | Req::ForgetSearch(_) | Req::Canvas { .. } | Req::Account | Req::Channels | Req::ServerQueue | Req::Art { .. } | Req::PageArt { .. } | Req::AppleArtist { .. } | Req::AppleFeed(_) | Req::AppleCollection { .. } | Req::AppleCover { .. } | Req::MusicVideo { .. } | Req::ArtistSignature { .. } | Req::CheckHiResSource { .. } | Req::Prefetch { .. } | Req::HomeMore(_) | Req::Moods | Req::Lyrics { .. } | Req::GeniusAbout(_) | Req::AppleAlbumAbout { .. } | Req::Segments { .. } | Req::AiCheck { .. } | Req::BestPart(_) | Req::LyricsExtras { .. })
+     }
+ }
+ 
+@@ -797,7 +797,7 @@ impl Backend {
+                     log::error!("{what}: request panicked");
+                     match play_gen {
+                         Some(generation) => Some(Resp::PlayError { generation, msg: "YouTube didn't respond properly".into() }),
+-                        None => (!quiet).then(|| Resp::Error(format!("{what} failed: YouTube didn't respond properly"))),
++                        None => (!quiet).then(|| Resp::Error(crate::friendly::failure(&crate::friendly::couldnt(what), "didn't respond properly"))),
+                     }
+                 }
+                 Err(_) => None,
+@@ -890,7 +890,7 @@ impl Backend {
+                     Ok(epoch) => Resp::SwitchedChannel { page_id, epoch, error: None },
+                     Err(e) => {
+                         log::warn!("switching channel failed: {e:#}");
+-                        Resp::SwitchedChannel { page_id, epoch, error: Some(e.to_string()) }
++                        Resp::SwitchedChannel { page_id, epoch, error: Some(crate::friendly::failure("Couldn't switch channel", &format!("{e:#}"))) }
+                     }
+                 },
+                 Req::ServerQueue => match ytm::server_queue(api).await? {
 @@ -1087,6 +1087,17 @@ impl Backend {
                          [one] => ytm::create_playlist(api, &title, Some(one)).await?,
                          many => ytm::create_playlist_with(api, &title, many).await?,
@@ -1971,7 +2044,17 @@ index d672c59..90e175b 100644
                      Resp::PlaylistCreated { id, songs: video_ids.len() }
                  }
                  Req::EditPlaylist { id, title, description, privacy } => {
-@@ -1205,7 +1216,7 @@ impl Backend {
+@@ -1130,7 +1141,8 @@ impl Backend {
+         .await;
+         res.unwrap_or_else(|e| {
+             log::warn!("{what} failed: {e:#}");
+-            (!quiet).then(|| Resp::Error(format!("{what} failed: {e}")))
++            // The raw error is in the log above; what shows says what failed, in plain words.
++            (!quiet).then(|| Resp::Error(crate::friendly::failure(&crate::friendly::couldnt(what), &format!("{e:#}"))))
+         })
+     }
+ 
+@@ -1205,7 +1217,7 @@ impl Backend {
          let named = hits.iter().find(|t| t.music_video && ours(t) && t.title.to_lowercase().contains(&want)).cloned();
          let official = hits.iter().find(|t| t.music_video && ours(t)).cloned();
          let found = named.or(official).or_else(|| hits.into_iter().find(|t| ours(t)));
@@ -1980,6 +2063,20 @@ index d672c59..90e175b 100644
      }
  
      /// The clip YouTube Music holds for a song that is not itself a video: the video
+diff --git a/src/bitperfect.rs b/src/bitperfect.rs
+index cbdae48..e8e40c0 100644
+--- a/src/bitperfect.rs
++++ b/src/bitperfect.rs
+@@ -188,7 +188,8 @@ fn render(
+             let _ = ready.send(Err(e.to_string()));
+             status.playing.store(false, Ordering::Relaxed);
+             status.bit_perfect.store(false, Ordering::Relaxed);
+-            let _ = events.send(AudioEvent::Error(format!("Bit-perfect output stopped: {e}")));
++            log::warn!("bit-perfect output stopped: {e}");
++            let _ = events.send(AudioEvent::Error("Bit-perfect output stopped. Check your sound device and try again.".into()));
+         }
+     }
+ }
 diff --git a/src/cache.rs b/src/cache.rs
 new file mode 100644
 index 0000000..fb0b145
@@ -2633,6 +2730,169 @@ index d289c6d..7ad06c7 100644
 +    }
 +    count
 +}
+diff --git a/src/friendly.rs b/src/friendly.rs
+new file mode 100644
+index 0000000..ea00b9a
+--- /dev/null
++++ b/src/friendly.rs
+@@ -0,0 +1,157 @@
++//! Plain words for things that went wrong.
++//!
++//! A failure arrives as a raw error: a URL, a status code, a library's wording. That text goes to
++//! the log, where it helps whoever is digging. What a listener sees says what couldn't be done
++//! and, when it can tell, what to do about it.
++
++/// Shown when the internet is the problem, whatever was being asked for.
++pub const NO_CONNECTION: &str = "No connection. Check your internet and try again.";
++
++#[derive(Debug, PartialEq, Eq)]
++pub enum Cause {
++    /// The request never got there, or the answer never came back.
++    Offline,
++    /// The service is asking us to slow down.
++    Busy,
++    /// The service answered with a failure of its own.
++    Server,
++    Other,
++}
++
++/// What kind of failure `raw` describes. Looks at the whole chain of an error, lowercased.
++pub fn cause(raw: &str) -> Cause {
++    let t = raw.to_ascii_lowercase();
++    let any = |words: &[&str]| words.iter().any(|w| t.contains(w));
++    if any(&[
++        "error sending request",
++        "error trying to connect",
++        "dns error",
++        "failed to lookup address",
++        "name or service not known",
++        "no such host",
++        "connection refused",
++        "connection reset",
++        "connection closed",
++        "connection aborted",
++        "broken pipe",
++        "timed out",
++        "timeout",
++        "network is unreachable",
++        "no route to host",
++        "tcp connect",
++        "os error 10054",
++        "os error 10060",
++        "os error 10061",
++        "os error 11001",
++    ]) {
++        Cause::Offline
++    } else if any(&["too many requests", "rate limit", "(429", " 429 "]) {
++        Cause::Busy
++    } else if any(&[
++        "server error",
++        "bad gateway",
++        "service unavailable",
++        "gateway timeout",
++        "didn't respond properly",
++        "(500",
++        "(502",
++        "(503",
++        "(504",
++    ]) {
++        Cause::Server
++    } else {
++        Cause::Other
++    }
++}
++
++/// Whether `raw` is about the connection, not about what was asked for.
++pub fn offline(raw: &str) -> bool {
++    cause(raw) == Cause::Offline
++}
++
++/// The line for a failed request. `fail` says what couldn't be done ("Couldn't load home").
++pub fn failure(fail: &str, raw: &str) -> String {
++    match cause(raw) {
++        Cause::Offline => NO_CONNECTION.to_owned(),
++        Cause::Busy => format!("{fail}. Too many requests, wait a moment and try again."),
++        Cause::Server => format!("{fail}. The server isn't responding, try again soon."),
++        Cause::Other => format!("{fail}. Try again."),
++    }
++}
++
++/// What couldn't be done, for a request's name (`Req::name` in the backend).
++pub fn couldnt(what: &str) -> String {
++    if let Some(rest) = what.strip_prefix("Loading ") {
++        return match rest {
++            "new" => "Couldn't load new releases".to_owned(),
++            "collaboration" => "Couldn't load sharing settings".to_owned(),
++            other => format!("Couldn't load {other}"),
++        };
++    }
++    let text = match what {
++        "Mood station" => "Couldn't start that station",
++        "Search" => "Couldn't search",
++        "Playback" => "Couldn't start playback",
++        "Like" => "Couldn't update that like",
++        "Dislike" => "Couldn't save that",
++        "Create playlist" => "Couldn't create the playlist",
++        "Edit playlist" => "Couldn't edit the playlist",
++        "Add to playlist" => "Couldn't add to the playlist",
++        "Remove from playlist" => "Couldn't remove that song",
++        "Delete playlist" => "Couldn't delete the playlist",
++        "Save to library" => "Couldn't save to your library",
++        "Collaboration" => "Couldn't change sharing",
++        "Sign in" => "Couldn't sign in",
++        "Sign out" => "Couldn't sign out",
++        "Switching channel" => "Couldn't switch channel",
++        "Upload" => "Couldn't upload",
++        "Download" => "Couldn't download",
++        "Apple lookup" => "Couldn't find that song",
++        "Apple songs" => "Couldn't load those songs",
++        _ => "Something went wrong",
++    };
++    text.to_owned()
++}
++
++/// Why a song can't play, in a few words, for "Skipped "X": …".
++pub fn play_reason(raw: &str) -> &'static str {
++    let t = raw.to_ascii_lowercase();
++    let any = |words: &[&str]| words.iter().any(|w| t.contains(w));
++    if any(&["age-restricted", "confirm your age"]) {
++        "it's age-restricted"
++    } else if any(&["country", "region", "your location"]) {
++        "it isn't available in your country"
++    } else if any(&["unavailable", "not available", "private video", "been removed", "no longer available", "deleted", "copyright", "terminated"]) {
++        "it isn't available"
++    } else {
++        "it can't be played right now"
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_dead_connection_says_so_without_the_url() {
++        let raw = "error sending request for url (https://music.youtube.com/youtubei/v1/browse?prettyPrint=false)";
++        assert!(offline(raw));
++        let shown = failure(&couldnt("Loading home"), raw);
++        assert_eq!(shown, NO_CONNECTION);
++        assert!(!shown.contains("http"));
++    }
++
++    #[test]
++    fn other_failures_name_what_failed_and_nothing_else() {
++        assert_eq!(failure(&couldnt("Loading playlist"), "expected value at line 1 column 1"), "Couldn't load playlist. Try again.");
++        assert_eq!(failure(&couldnt("Loading new"), "HTTP status server error (503 Service Unavailable)"), "Couldn't load new releases. The server isn't responding, try again soon.");
++        assert_eq!(failure(&couldnt("Search"), "HTTP status client error (429 Too Many Requests)"), "Couldn't search. Too many requests, wait a moment and try again.");
++    }
++
++    #[test]
++    fn songs_that_cant_play_get_a_short_reason() {
++        assert_eq!(play_reason("Sign in to confirm your age"), "it's age-restricted");
++        assert_eq!(play_reason("The uploader has not made this video available in your country"), "it isn't available in your country");
++        assert_eq!(play_reason("decode: end of stream"), "it can't be played right now");
++    }
++}
 diff --git a/src/hires.rs b/src/hires.rs
 index 00222bc..2787b9c 100644
 --- a/src/hires.rs
@@ -2824,18 +3084,21 @@ index c100c60..b75dc27 100644
          }
      }
 diff --git a/src/main.rs b/src/main.rs
-index 0cb1812..0ec5987 100644
+index 0cb1812..01ae921 100644
 --- a/src/main.rs
 +++ b/src/main.rs
-@@ -16,6 +16,7 @@ mod child_process;
+@@ -14,8 +14,10 @@ mod bitperfect;
+ #[cfg(target_os = "linux")]
+ mod child_process;
  mod backend;
++mod friendly;
  mod bestpart;
  mod bidi;
 +mod cache;
  mod deeplink;
  mod discord;
  mod dash;
-@@ -26,6 +27,7 @@ mod jam;
+@@ -26,6 +28,7 @@ mod jam;
  mod innertube;
  mod jsc;
  mod lastfm;
@@ -2843,7 +3106,7 @@ index 0cb1812..0ec5987 100644
  mod login;
  mod lyrics;
  mod media;
-@@ -37,6 +39,7 @@ mod remux;
+@@ -37,6 +40,7 @@ mod remux;
  mod shader;
  mod sponsorblock;
  mod stream;
@@ -2851,7 +3114,7 @@ index 0cb1812..0ec5987 100644
  mod theme;
  mod transfer;
  mod translate;
-@@ -114,8 +117,8 @@ fn main() -> eframe::Result {
+@@ -114,8 +118,8 @@ fn main() -> eframe::Result {
      // taskbar, so automated test runs don't pop up over whatever the user is doing.
      let background = std::env::var_os("YTM_BACKGROUND").is_some();
      let mut viewport = egui::ViewportBuilder::default()
@@ -2862,7 +3125,7 @@ index 0cb1812..0ec5987 100644
          .with_inner_size(DEFAULT_SIZE)
          .with_min_inner_size(MIN_SIZE)
          // Windows: the app draws its own title bar (see `ui::titlebar`).
-@@ -267,7 +270,7 @@ fn main() -> eframe::Result {
+@@ -267,7 +271,7 @@ fn main() -> eframe::Result {
      let run = tray::wayland::run(options, create_app);
      #[cfg(not(target_os = "linux"))]
      let run = eframe::run_native(
@@ -2871,7 +3134,7 @@ index 0cb1812..0ec5987 100644
          options,
          Box::new(|cc| Ok(Box::new(create_app(cc)?))),
      );
-@@ -344,9 +347,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
+@@ -344,9 +348,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
      }
  }
  
@@ -2922,7 +3185,7 @@ index 0cb1812..0ec5987 100644
      let mut builder = env_logger::Builder::from_env(
          // A test build can be made more talkative: YTM_DEFAULT_LOG=warn,bitchord=debug cargo build.
          env_logger::Env::default().default_filter_or(option_env!("YTM_DEFAULT_LOG").unwrap_or("warn,bitchord=info")),
-@@ -356,16 +398,44 @@ fn init_logging() {
+@@ -356,16 +399,44 @@ fn init_logging() {
          if let Ok(file) = std::fs::File::create(path) {
              builder.target(env_logger::Target::Pipe(Box::new(file)));
          }
@@ -2975,7 +3238,7 @@ index 0cb1812..0ec5987 100644
  }
  
  /// Settings, caches and the sign-in: `data` beside the portable build's exe, else the
-@@ -377,5 +447,54 @@ fn data_dir() -> std::path::PathBuf {
+@@ -377,5 +448,54 @@ fn data_dir() -> std::path::PathBuf {
      if let Some(dir) = update::portable_dir() {
          return dir.join("data");
      }
@@ -3601,7 +3864,7 @@ index 482f61c..eb97de2 100644
              }
              Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *flow = ControlFlow::Exit,
 diff --git a/src/ui/account.rs b/src/ui/account.rs
-index 27d93cd..6ce3038 100644
+index 27d93cd..06f1549 100644
 --- a/src/ui/account.rs
 +++ b/src/ui/account.rs
 @@ -27,7 +27,7 @@ impl App {
@@ -3613,8 +3876,32 @@ index 27d93cd..6ce3038 100644
              }
          } else {
              self.toast(if ok.len() == 1 { "Uploading 1 song…".to_owned() } else { format!("Uploading {} songs…", ok.len()) });
+@@ -45,7 +45,10 @@ impl App {
+             match outcome {
+                 crate::login::Outcome::Cookie(c) => xfer.set_cookie(Some(c), &backend),
+                 crate::login::Outcome::Cancelled => {}
+-                crate::login::Outcome::Failed(e) => backend.report_error(format!("Spotify sign-in window failed: {e}")),
++                crate::login::Outcome::Failed(e) => {
++                    log::warn!("Spotify sign-in window failed: {e}");
++                    backend.report_error("Couldn't open the Spotify sign-in. Try again.".into());
++                }
+             }
+             xfer.signing_in.store(false, Ordering::Relaxed);
+             ctx.request_repaint();
+@@ -61,7 +64,10 @@ impl App {
+             match outcome {
+                 crate::login::Outcome::Cookie(c) => backend.request(Req::SetCookie(c)),
+                 crate::login::Outcome::Cancelled => {}
+-                crate::login::Outcome::Failed(e) => backend.report_error(format!("Sign-in window failed: {e}")),
++                crate::login::Outcome::Failed(e) => {
++                    log::warn!("sign-in window failed: {e}");
++                    backend.report_error("Couldn't open the sign-in window. Try again.".into());
++                }
+             }
+             busy.store(false, Ordering::Relaxed);
+             ctx.request_repaint();
 diff --git a/src/ui/actions.rs b/src/ui/actions.rs
-index f869295..fd05865 100644
+index f869295..c18526c 100644
 --- a/src/ui/actions.rs
 +++ b/src/ui/actions.rs
 @@ -54,6 +54,13 @@ impl App {
@@ -3766,7 +4053,7 @@ index f869295..fd05865 100644
          let hits = keys::pressed(ctx, &self.keys);
          // The mouse's back and forward buttons: no keyboard binding covers them.
          let (mb, mf) = ctx.input(|i| (i.pointer.button_pressed(egui::PointerButton::Extra1), i.pointer.button_pressed(egui::PointerButton::Extra2)));
-@@ -370,8 +435,22 @@ impl App {
+@@ -370,8 +435,24 @@ impl App {
                      self.audio.set_volume(v);
                  }
                  keys::Cmd::Mute => shell::toggle_mute(self, ctx),
@@ -3788,10 +4075,12 @@ index f869295..fd05865 100644
 +                        self.actions.push(Action::Go(Page::Search(String::new())));
 +                    }
 +                }
++                // In Clock mode the lyrics key shows or hides its own words (split <-> centred).
++                keys::Cmd::Lyrics if !strip && self.clock_mode && self.current().is_some() => self.clock_lyrics = !self.clock_lyrics,
                  keys::Cmd::Lyrics if !strip && self.current().is_some() => {
                      if nowplaying::lyrics_shown(self, ctx) {
                          self.np_tab = NpTab::Art;
-@@ -380,19 +459,20 @@ impl App {
+@@ -380,19 +461,20 @@ impl App {
                      } else if self.lyrics_open {
                          self.lyrics_open = false;
                      } else {
@@ -3817,7 +4106,7 @@ index f869295..fd05865 100644
                      }
                  }
                  keys::Cmd::Video if !strip && self.current().is_some() => {
-@@ -405,6 +485,7 @@ impl App {
+@@ -405,6 +487,7 @@ impl App {
                      }
                  }
                  keys::Cmd::Fullscreen if !strip && self.np_open => self.set_fullscreen(ctx, !self.fullscreen),
@@ -3825,7 +4114,7 @@ index f869295..fd05865 100644
                  keys::Cmd::Back if !strip => self.nav_back(),
                  keys::Cmd::Forward if !strip => self.nav_forward(),
                  keys::Cmd::Close if !strip => {
-@@ -412,6 +493,8 @@ impl App {
+@@ -412,6 +495,8 @@ impl App {
                      // keeping the video, then the video, then the player itself.
                      if self.fullscreen {
                          self.set_fullscreen(ctx, false);
@@ -5439,10 +5728,22 @@ index 0000000..96ef52a
 +    }
 +}
 diff --git a/src/ui/integrations.rs b/src/ui/integrations.rs
-index fdc7f0e..dbaad5e 100644
+index fdc7f0e..18a43be 100644
 --- a/src/ui/integrations.rs
 +++ b/src/ui/integrations.rs
-@@ -127,8 +127,51 @@ impl App {
+@@ -75,7 +75,10 @@ impl App {
+                     self.lastfm_user = Some(name);
+                     self.scrobble = None;
+                 }
+-                Err(e) => self.toast(format!("Last.fm sign-in failed: {e}")),
++                Err(e) => {
++                    log::warn!("last.fm sign-in failed: {e}");
++                    self.toast(crate::friendly::failure("Couldn't sign in to Last.fm", &e));
++                }
+             }
+         }
+         if self.lastfm_user.is_none() {
+@@ -127,8 +130,51 @@ impl App {
          self.scrobble = None;
      }
  
@@ -5496,7 +5797,7 @@ index fdc7f0e..dbaad5e 100644
      pub(super) fn tick_updates(&mut self, ctx: &egui::Context, now: f64) {
          use crate::update::{State, Updater};
          if self.updater.is_none() {
-@@ -142,9 +185,10 @@ impl App {
+@@ -142,9 +188,10 @@ impl App {
              self.updater = Some(Updater::new(self.backend.data_dir(), wake));
          }
          let Some(u) = self.updater.clone() else { return };
@@ -5508,7 +5809,7 @@ index fdc7f0e..dbaad5e 100644
          };
          let enabled = updatable() && dev_var("YTM_BACKGROUND").is_none_or(|_| dev_var("YTM_UPDATE_FORCE").is_some() || dev_var("YTM_UPDATE_FEED").is_some());
          if enabled && due {
-@@ -155,12 +199,29 @@ impl App {
+@@ -155,12 +202,29 @@ impl App {
              let next = self.update_checked.map_or(8.0, |t| t + 6.0 * 3600.0);
              ctx.request_repaint_after(Duration::from_secs_f64((next - now).max(0.5) + 0.1));
          }
@@ -5842,7 +6143,7 @@ index 249fb6f..adb0eef 100644
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9..9fc13bb 100644
+index 252e6b9..b3b823b 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
 @@ -9,7 +9,12 @@ mod backdrop;
@@ -6001,16 +6302,18 @@ index 252e6b9..9fc13bb 100644
      reactive_bg: bool,
      /// Power saver: the shader blurs behind pages and the player stand down for a flat
      /// ambient tint, which costs an integrated GPU almost nothing.
-@@ -1014,6 +1112,8 @@ pub struct App {
+@@ -1014,6 +1112,10 @@ pub struct App {
  
      // now playing
      np_open: bool,
 +    /// Clock mode: the player shows a big clock, the song and the lyrics on black. Not saved.
 +    clock_mode: bool,
++    /// Clock mode's lyrics (L, or the lyrics button there): off gives the centred clock. Not saved.
++    clock_lyrics: bool,
      np_tab: NpTab,
      queue_open: bool,
      /// The lyrics drawer beside the page: the words without leaving what you were
-@@ -1026,6 +1126,8 @@ pub struct App {
+@@ -1026,6 +1128,8 @@ pub struct App {
      /// The music-video player: the song's music video, full screen, with the words beside it.
      video_on: bool,
      video: Video,
@@ -6019,7 +6322,7 @@ index 252e6b9..9fc13bb 100644
      /// Spotify's Canvas setting, and the clip it found for the song playing.
      show_canvas: bool,
      /// The two lines already sung stay above the one being sung (am-lyrics' own sheet).
-@@ -1068,9 +1170,18 @@ pub struct App {
+@@ -1068,9 +1172,18 @@ pub struct App {
      updater: Option<crate::update::Updater>,
      /// When the last automatic update check ran (app time, s).
      update_checked: Option<f64>,
@@ -6039,7 +6342,7 @@ index 252e6b9..9fc13bb 100644
      /// Version whose "Updated to" card is showing, on the first launch after an update.
      whats_new: Option<String>,
      /// The user picked "Restart to update": install on exit, then relaunch.
-@@ -1113,6 +1224,9 @@ pub struct App {
+@@ -1113,6 +1226,9 @@ pub struct App {
      playlists_open: bool,
      /// The sidebar playlists' order (by id), and the ones hidden from it.
      playlist_order: Vec<String>,
@@ -6049,7 +6352,7 @@ index 252e6b9..9fc13bb 100644
      hidden_playlists: HashSet<String>,
      /// Artists starred from their page's hero.
      fav_artists: HashSet<String>,
-@@ -1181,7 +1295,7 @@ impl App {
+@@ -1181,7 +1297,7 @@ impl App {
      ) -> Self {
          let get = |k: &str| storage.and_then(|s| s.get_string(k));
          // Dev hook: YTM_FONT=<font name> tries a font without saving it.
@@ -6058,7 +6361,7 @@ index 252e6b9..9fc13bb 100644
          let app_icon = crate::appicon::load(backend.data_dir());
          let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
          // Isolated dev profiles must not rewrite the user's Start menu shortcut.
-@@ -1189,6 +1303,7 @@ impl App {
+@@ -1189,6 +1305,7 @@ impl App {
              crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
          }
          crate::downloads::init(backend.data_dir(), &get("download_dir").unwrap_or_default());
@@ -6066,7 +6369,7 @@ index 252e6b9..9fc13bb 100644
          crate::lastfm::init(backend.data_dir());
          let logged_in = backend.is_logged_in();
          // Before any request: a song started at launch (dev hooks) must see this setting.
-@@ -1235,6 +1350,7 @@ impl App {
+@@ -1235,6 +1352,7 @@ impl App {
              resume_counts: false,
              listened_at: 0,
              queue_checked: None,
@@ -6074,7 +6377,7 @@ index 252e6b9..9fc13bb 100644
              was_focused: false,
              queue_source: None,
              play_pending: None,
-@@ -1322,6 +1438,7 @@ impl App {
+@@ -1322,6 +1440,7 @@ impl App {
              library_open: true,
              playlists_open: true,
              playlist_order: get("playlist_order").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
@@ -6082,7 +6385,7 @@ index 252e6b9..9fc13bb 100644
              hidden_playlists: get("hidden_playlists").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
              fav_artists: get("fav_artists").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
              coll_search: None,
-@@ -1334,8 +1451,12 @@ impl App {
+@@ -1334,8 +1453,12 @@ impl App {
              jam_device: String::new(),
              jam_open: false,
              update_checked: None,
@@ -6096,7 +6399,7 @@ index 252e6b9..9fc13bb 100644
              // First launch of a newer version than last time: show what changed.
              // YTM_WHATS_NEW=1 shows the card for this version regardless.
              whats_new: {
-@@ -1356,6 +1477,7 @@ impl App {
+@@ -1356,6 +1479,7 @@ impl App {
              media_cover: Default::default(),
              radio_pending: false,
              seek_drag: None,
@@ -6104,7 +6407,7 @@ index 252e6b9..9fc13bb 100644
              art_key: None,
              frost_art: None,
              page_art: None,
-@@ -1387,15 +1509,59 @@ impl App {
+@@ -1387,15 +1511,59 @@ impl App {
              disable_direct_stream,
              background_art: None,
              art_changed: -10.0,
@@ -6166,15 +6469,16 @@ index 252e6b9..9fc13bb 100644
              animated_artwork: get("animated_artwork").is_some_and(|v| v == "1"),
              show_best_part: get("show_best_part").is_none_or(|v| v == "1"),
              show_volume: get("show_volume").is_none_or(|v| v == "1"),
-@@ -1431,6 +1597,7 @@ impl App {
+@@ -1431,6 +1599,8 @@ impl App {
              wheel_pending: egui::Vec2::ZERO,
              wheel_mods: egui::Modifiers::NONE,
              np_open: false,
 +            clock_mode: false,
++            clock_lyrics: true,
              np_tab: if get("np_art").is_some_and(|v| v == "1") { NpTab::Art } else { NpTab::Lyrics },
              queue_open: false,
              lyrics_open: false,
-@@ -1438,6 +1605,7 @@ impl App {
+@@ -1438,6 +1608,7 @@ impl App {
              fullscreen: false,
              video_on: false,
              video: Default::default(),
@@ -6182,7 +6486,7 @@ index 252e6b9..9fc13bb 100644
              // Off unless asked for: a clip comes from Spotify, so the listener opts in.
              show_canvas: get("show_canvas").is_some_and(|v| v == "1"),
              show_past_lines: get("show_past_lines").is_none_or(|v| v == "1"),
-@@ -1600,6 +1768,213 @@ impl App {
+@@ -1600,6 +1771,213 @@ impl App {
          }
      }
  
@@ -6396,7 +6700,7 @@ index 252e6b9..9fc13bb 100644
      fn nav_forward(&mut self) {
          if let Some(p) = self.forward.pop() {
              self.apple.clear();
-@@ -1702,6 +2077,19 @@ impl App {
+@@ -1702,6 +2080,19 @@ impl App {
          }
      }
  
@@ -6416,7 +6720,7 @@ index 252e6b9..9fc13bb 100644
      /// Apple's shelves for one of its browse pages, asked once per visit: `path` is
      /// Apple's own (`gb/new`, `gb/search`), so each page keeps its storefront.
      fn ask_apple_feed(&mut self, path: &str) {
-@@ -1817,7 +2205,7 @@ impl App {
+@@ -1817,7 +2208,7 @@ impl App {
          // With the icon tint off, a preset that borrows the cover's colour keeps the app's
          // own red instead; a preset that names its own colour is untouched by the switch.
          let untinted = !self.icon_tint && self.look().accent == "cover";
@@ -6425,7 +6729,7 @@ index 252e6b9..9fc13bb 100644
          if theme::light() {
              // A pale cover colour would barely show on light pages: deepen it.
              let luma = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-@@ -1828,8 +2216,8 @@ impl App {
+@@ -1828,8 +2219,8 @@ impl App {
          c
      }
  
@@ -6436,7 +6740,7 @@ index 252e6b9..9fc13bb 100644
      fn light_pages(&self, ctx: &egui::Context) -> bool {
          self.look().id == crate::preset::DEFAULT_ID && self.appearance.is_light(ctx)
      }
-@@ -1911,6 +2299,13 @@ impl App {
+@@ -1911,6 +2302,13 @@ impl App {
      }
  
      pub(crate) fn run_logic(&mut self, ctx: &egui::Context, now: f64, has_window: bool) {
@@ -6450,7 +6754,7 @@ index 252e6b9..9fc13bb 100644
          let links = crate::deeplink::take();
          let reveal = crate::deeplink::take_show() || !links.is_empty();
          self.tray_window(ctx, reveal);
-@@ -1929,6 +2324,16 @@ impl App {
+@@ -1929,6 +2327,16 @@ impl App {
              m.set_playing(playing);
          }
          self.request_lyric_extras();
@@ -6467,7 +6771,7 @@ index 252e6b9..9fc13bb 100644
          // Upload: files from the picker, or dropped onto the window.
          let mut files = self.picked_uploads.lock().unwrap().take().unwrap_or_default();
          files.extend(ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
-@@ -1989,6 +2394,7 @@ impl App {
+@@ -1989,6 +2397,7 @@ impl App {
          }
          if has_window {
              fit_window_to_monitor(ctx);
@@ -6475,7 +6779,7 @@ index 252e6b9..9fc13bb 100644
          }
          // Dev hook: YTM_MINI=<secs>[,<secs>…] switches between the mini player and the
          // full window at those times (YTM_MINI=1: the mini player after a second).
-@@ -2015,6 +2421,7 @@ impl App {
+@@ -2015,6 +2424,7 @@ impl App {
          self.sync_lastfm();
          self.sync_server_queue(ctx, now);
          self.tick_updates(ctx, now);
@@ -6483,7 +6787,7 @@ index 252e6b9..9fc13bb 100644
          let np = widgets::NowPlaying {
              song: self.current_id().map(str::to_owned),
              source: self.queue_source.clone(),
-@@ -2040,20 +2447,45 @@ impl App {
+@@ -2040,20 +2450,45 @@ impl App {
                  ctx.request_repaint_after(Duration::from_millis(250));
              }
          } else if self.np_open && playing && !self.mini.busy() {
@@ -6531,7 +6835,7 @@ index 252e6b9..9fc13bb 100644
          self.run_logic(ctx, ctx.input(|i| i.time), true);
      }
  
-@@ -2066,6 +2498,10 @@ impl eframe::App for App {
+@@ -2066,6 +2501,10 @@ impl eframe::App for App {
          let now = ctx.input(|i| i.time);
          let screen = ctx.content_rect();
  
@@ -6542,7 +6846,7 @@ index 252e6b9..9fc13bb 100644
          self.sync_look();
          let look = self.look();
          // Now playing is dark; once it's most of the way up, so is the player bar under it.
-@@ -2096,7 +2532,9 @@ impl eframe::App for App {
+@@ -2096,7 +2535,9 @@ impl eframe::App for App {
          if dev_var("YTM_FULLSCREEN").and_then(|v| v.parse::<f64>().ok()).is_some_and(|t| now >= t) && !self.fullscreen {
              self.set_fullscreen(&ctx, true);
          }
@@ -6553,7 +6857,7 @@ index 252e6b9..9fc13bb 100644
          theme::set_mode(&ctx, light);
          if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
              self.apply_chrome(&ctx);
-@@ -2106,7 +2544,6 @@ impl eframe::App for App {
+@@ -2106,7 +2547,6 @@ impl eframe::App for App {
          // The full-screen player always keeps the sung lines: its sheet is the whole
          // picture, and the setting only trims the panels.
          ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lyrics-past"), self.show_past_lines || self.fullscreen));
@@ -6561,7 +6865,7 @@ index 252e6b9..9fc13bb 100644
          // Once now playing has slid all the way up it hides everything but the player
          // bar, so the pages and the full-screen background under it aren't drawn.
          let covered = !self.fullscreen && np >= 1.0;
-@@ -2140,32 +2577,16 @@ impl eframe::App for App {
+@@ -2140,32 +2580,16 @@ impl eframe::App for App {
                  .exact_size(self.bar_height())
                  .frame(egui::Frame::new())
                  .show_separator_line(false)
@@ -6602,7 +6906,7 @@ index 252e6b9..9fc13bb 100644
              let section = ui.available_rect_before_wrap();
              let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
              if q > 0.01 {
-@@ -2173,7 +2594,7 @@ impl eframe::App for App {
+@@ -2173,7 +2597,7 @@ impl eframe::App for App {
                      .exact_size(380.0 * q)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -6611,7 +6915,7 @@ index 252e6b9..9fc13bb 100644
              }
              // The words of the song being played, beside the page: opening the lyrics
              // leaves what you were looking at where it was.
-@@ -2183,16 +2604,18 @@ impl eframe::App for App {
+@@ -2183,16 +2607,18 @@ impl eframe::App for App {
                      .exact_size(380.0 * l)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -6633,7 +6937,7 @@ index 252e6b9..9fc13bb 100644
                      bottom: 0,
                  }))
                  .show(ui, |ui| {
-@@ -2208,9 +2631,17 @@ impl eframe::App for App {
+@@ -2208,9 +2634,17 @@ impl eframe::App for App {
                  .order(egui::Order::Middle)
                  .show(&ctx, |ui| {
                      ui.scope_builder(egui::UiBuilder::new().max_rect(strip).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
@@ -6651,7 +6955,7 @@ index 252e6b9..9fc13bb 100644
          }
          if np > 0.001 {
              let pages = theme::set_mode(&ctx, false);
-@@ -2221,17 +2652,33 @@ impl eframe::App for App {
+@@ -2221,17 +2655,33 @@ impl eframe::App for App {
          lyrics_share::show(&ctx, &mut self.lyrics_share);
          notes::card(self, &ctx);
          notes::dialog(self, &ctx);
@@ -6686,7 +6990,7 @@ index 252e6b9..9fc13bb 100644
  
          if dev_var("YTM_THEME_TOUR").is_some() {
              self.theme_tour(&ctx, now);
-@@ -2374,6 +2821,7 @@ impl eframe::App for App {
+@@ -2374,6 +2824,7 @@ impl eframe::App for App {
              }
          }
          storage.set_string("playlist_order", self.playlist_order.join("\n"));
@@ -6694,7 +6998,7 @@ index 252e6b9..9fc13bb 100644
          storage.set_string("hidden_playlists", self.hidden_playlists.iter().cloned().collect::<Vec<_>>().join("\n"));
          storage.set_string("fav_artists", self.fav_artists.iter().cloned().collect::<Vec<_>>().join("\n"));
          // Pretend versions (dev hook) mustn't decide the real "what's new".
-@@ -2392,7 +2840,30 @@ impl eframe::App for App {
+@@ -2392,7 +2843,30 @@ impl eframe::App for App {
              storage.set_string("font", theme::font_choice());
          }
          storage.set_string("anim_bg", b(self.anim_bg));
@@ -6725,7 +7029,7 @@ index 252e6b9..9fc13bb 100644
          storage.set_string("reactive_bg", b(self.reactive_bg));
          storage.set_string("disable_blur", b(self.disable_blur));
          storage.set_string("animated_artwork", b(self.animated_artwork));
-@@ -2491,11 +2962,8 @@ fn relaunch() {
+@@ -2491,11 +2965,8 @@ fn relaunch() {
      log::info!("restarting");
      #[cfg(windows)]
      {
@@ -6739,7 +7043,7 @@ index 252e6b9..9fc13bb 100644
      }
      #[cfg(target_os = "linux")]
      {
-@@ -2543,6 +3011,112 @@ struct PlayingAs {
+@@ -2543,6 +3014,112 @@ struct PlayingAs {
  }
  
  
@@ -6852,7 +7156,7 @@ index 252e6b9..9fc13bb 100644
  /// A restored window size can exceed the monitor (e.g. saved after maximizing),
  /// leaving the player bar partly off-screen. Once at startup, maximize instead.
  fn fit_window_to_monitor(ctx: &egui::Context) {
-@@ -2639,7 +3213,7 @@ pub use crate::model::shuffle;
+@@ -2639,7 +3216,7 @@ pub use crate::model::shuffle;
  /// can't change while running, and the check touches the disk, so it runs once.
  fn updatable() -> bool {
      static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -7191,7 +7495,7 @@ index f0c14b8..2211213 100644
  pub fn card(app: &mut App, ctx: &egui::Context) {
      let Some(version) = app.whats_new.clone() else { return };
 diff --git a/src/ui/nowplaying.rs b/src/ui/nowplaying.rs
-index 28fc376..f4129b5 100644
+index 28fc376..a956bff 100644
 --- a/src/ui/nowplaying.rs
 +++ b/src/ui/nowplaying.rs
 @@ -53,6 +53,9 @@ pub(super) fn lyrics_shown(app: &App, ctx: &egui::Context) -> bool {
@@ -7231,7 +7535,7 @@ index 28fc376..f4129b5 100644
 +            // Clock mode: plain black (OLED), no artwork, no scrim.
 +            if app.clock_mode {
 +                painter.rect_filled(rect, 0.0, Color32::BLACK);
-+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(32.0, 20.0))));
++                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
 +                clock_body(app, &mut child, now);
 +                return;
 +            }
@@ -7530,7 +7834,7 @@ index 28fc376..f4129b5 100644
  }
  
  /// One of a header capsule's two equal cells.
-@@ -515,6 +705,140 @@ fn cap_slot(ui: &mut Ui, cap: Rect, i: usize, key: &str, name: &str) -> egui::Re
+@@ -515,6 +705,360 @@ fn cap_slot(ui: &mut Ui, cap: Rect, i: usize, key: &str, name: &str) -> egui::Re
      named(resp, name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand)
  }
  
@@ -7580,84 +7884,300 @@ index 28fc376..f4129b5 100644
 +    }
 +}
 +
-+/// Clock mode: on black, the time with the day and date under it, the battery under that,
-+/// then the song and its artist; the lyrics take the right side as they do in the player.
-+/// Esc, or the cross at the top left, leaves it.
++/// Linear blend, for Clock mode's glide between its two layouts.
++fn clk_mix(a: f32, b: f32, t: f32) -> f32 {
++    a + (b - a) * t
++}
++
++/// A line of letter-spaced capitals, laid out one character at a time (egui has no
++/// tracking of its own): the glyphs with their offsets, and the line's size.
++struct Spaced {
++    parts: Vec<(std::sync::Arc<egui::Galley>, f32)>,
++    width: f32,
++    height: f32,
++}
++
++fn spaced(ui: &Ui, text: &str, font: egui::FontId, track: f32) -> Spaced {
++    let mut x = 0.0f32;
++    let mut height = 0.0f32;
++    let mut parts = Vec::new();
++    for c in text.chars() {
++        let g = widgets::galley(ui, &c.to_string(), font.clone(), Color32::WHITE, 200.0);
++        height = height.max(g.size().y);
++        let advance = g.size().x;
++        parts.push((g, x));
++        x += advance + track;
++    }
++    Spaced { parts, width: (x - track).max(0.0), height }
++}
++
++impl Spaced {
++    /// Left edge at `x`, vertical middle at `cy`.
++    fn paint(&self, p: &egui::Painter, x: f32, cy: f32, ink: Color32) {
++        if ink.a() == 0 {
++            return;
++        }
++        for (g, dx) in &self.parts {
++            p.galley_with_override_text_color(pos2(x + dx, cy - self.height / 2.0), g.clone(), ink);
++        }
++    }
++}
++
++/// A Clock mode button's hit box and how hovered it is.
++fn clock_hit(ui: &Ui, key: &str, c: egui::Pos2, d: f32, name: &str, live: bool) -> (egui::Response, f32) {
++    let r = Rect::from_center_size(c, Vec2::splat(d));
++    let resp = named(ui.interact(r, ui.scope_id().with(key), if live { Sense::click() } else { Sense::hover() }), name);
++    let resp = if live { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
++    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), live && resp.hovered(), 0.12);
++    (resp, h)
++}
++
++/// Clock mode, on black. With the lyrics on it is split: the clock, the date and battery,
++/// the song and its bar on the left, the words on the right, the sleep timer at the top
++/// and what plays next at the bottom. With the lyrics off (L, or the lyrics button beside
++/// Next) it is centred: the same pieces without the words. The two layouts are one set of
++/// positions blended by `m`, so switching glides instead of cutting. At rest only the
++/// clock and the song show; moving the pointer wakes the cross, the knob and the buttons.
 +fn clock_body(app: &mut App, ui: &mut Ui, now: f64) {
 +    let Some(current) = app.current().cloned() else { return };
 +    let track = app.shown().cloned().unwrap_or(current);
 +    let ctx = ui.ctx().clone();
-+    // The minute changes while nothing else does.
-+    ctx.request_repaint_after(Duration::from_secs(1));
++    let tnow = ctx.input(|i| i.time);
++    // The minute changes while nothing else does, and the bar creeps while a song plays.
++    ctx.request_repaint_after(Duration::from_millis(if app.playing() { 250 } else { 1000 }));
 +    let calm = super::fx::calm(&ctx);
 +    if calm <= 0.0 {
 +        ctx.set_cursor_icon(egui::CursorIcon::None);
 +    }
 +    let area = ui.max_rect();
++    let (w, h) = (area.width(), area.height());
++    let k = (w / 1920.0).min(h / 1080.0).max(0.55);
++    let painter = ui.painter().clone();
 +
-+    // The way out: fades with the other controls.
-+    let x = Rect::from_min_size(area.min, Vec2::splat(36.0));
-+    let resp = named(ui.interact(x, ui.scope_id().with("clock-exit"), Sense::click()), "Close clock mode").on_hover_text("Close clock mode").on_hover_cursor(egui::CursorIcon::PointingHand);
-+    let h = theme::anim_bool(&ctx, resp.id.with("h"), resp.hovered(), 0.12);
-+    glyphs::draw(ui, x.center(), 16.0, glyphs::CLOSE, theme::with_alpha(theme::lerp_color(theme::text_dim(), theme::text(), h), calm));
-+    if resp.clicked() {
-+        app.clock_mode = false;
-+    }
++    // Split while the lyrics are wanted, there are some, and the window has room for them.
++    let wide = w >= 760.0;
++    let split = wide && app.clock_lyrics && !app.no_lyrics();
++    let m = theme::ease_in_out(ctx.animate_bool_with_time(egui::Id::unique("clock-split"), split, 0.7));
 +
-+    let wide = area.width() >= 760.0;
-+    let gutter = 48.0;
-+    let left_w = if wide { area.width() * 0.46 } else { area.width() };
-+    let size = (left_w * 0.29).clamp(56.0, 190.0);
-+    let (hh, mm, wd, dd, mo) = super::fx::local_clock();
-+    let (time, ampm) = super::fx::clock_parts(hh, mm);
-+    let date = format!("{}, {} {}", super::fx::DAYS[wd % 7], super::fx::MONTHS[(mo as usize).saturating_sub(1).min(11)], dd);
-+    let (name, _) = split_explicit(&track.title);
++    // The design is 1920 x 1080: columns follow the window's width, heights its centre.
++    let mx = w * (128.0 / 1920.0);
++    let col_w = w * (800.0 / 1920.0);
++    let gutter = w * (120.0 / 1920.0);
++    let xl = area.left() + mx;
++    let xc = area.center().x;
++    let yy = |d: f32| area.center().y + (d - 540.0) * k;
++    let grey = Color32::from_gray(150);
++    let faint = Color32::from_gray(105);
 +
-+    let time_g = widgets::galley(ui, &time, theme::bold(size), theme::text(), left_w);
-+    let date_g = widgets::galley(ui, &date, theme::semibold((size * 0.17).clamp(18.0, 32.0)), theme::text_dim(), left_w);
-+    let batt = super::fx::battery_cached(&ctx);
-+    let batt_font = theme::semibold((size * 0.12).clamp(15.0, 24.0));
-+    let batt_g = batt.map(|(p, charging)| {
-+        let t = if charging { format!("{p}% charging") } else { format!("{p}%") };
-+        widgets::galley(ui, &t, batt_font.clone(), theme::text_dim(), left_w)
-+    });
-+    let title_g = widgets::galley_wrapped(ui, &name, theme::bold((size * 0.19).clamp(22.0, 38.0)), theme::text(), left_w, 2);
-+    let artist_g = widgets::galley(ui, &track.artist_line(), theme::semibold((size * 0.12).clamp(16.0, 24.0)), theme::text_dim(), left_w);
-+
-+    let batt_h = batt_g.as_ref().map_or(0.0, |g| 14.0 + g.size().y.max(BATTERY_W * 0.5));
-+    let total = time_g.size().y + 4.0 + date_g.size().y + batt_h + 40.0 + title_g.size().y + 8.0 + artist_g.size().y;
-+    // Against burn-in on an OLED: the block drifts to a new place (up to 12 points each way)
-+    // every minute, slowly enough that it is never seen moving.
++    // Against burn-in on an OLED: everything but the words drifts to a new place (up to 12
++    // points each way) every minute, slowly enough that it is never seen moving.
 +    let minute = crate::ytmapi::local_secs().div_euclid(60);
 +    let (tx, ty) = (((minute * 7).rem_euclid(25) - 12) as f32, ((minute * 11).rem_euclid(25) - 12) as f32);
 +    let dx = ctx.animate_value_with_time(egui::Id::unique("clock-shift-x"), tx, 20.0);
 +    let dy = ctx.animate_value_with_time(egui::Id::unique("clock-shift-y"), ty, 20.0);
-+    let mut y = area.center().y - total / 2.0 + dy;
-+    let x0 = area.left() + dx;
-+    let painter = ui.painter().clone();
++    let o = |x: f32, y: f32| pos2(x + dx, y + dy);
 +
-+    painter.galley(pos2(x0, y), time_g.clone(), theme::text());
-+    if let Some(m) = ampm {
-+        let g = widgets::galley(ui, m, theme::semibold((size * 0.2).clamp(16.0, 36.0)), theme::text_dim(), 200.0);
-+        painter.galley(pos2(x0 + time_g.size().x + 10.0, y + time_g.size().y * 0.62 - g.size().y / 2.0), g, theme::text_dim());
++    // The way out: fades with the other controls.
++    let xr = Rect::from_center_size(pos2(area.left() + w * (92.0 / 1920.0), area.top() + 84.0 * k), Vec2::splat(44.0 * k.max(0.8)));
++    let resp = named(ui.interact(xr, ui.scope_id().with("clock-exit"), Sense::click()), "Close clock mode").on_hover_text("Close clock mode").on_hover_cursor(egui::CursorIcon::PointingHand);
++    let hx = theme::anim_bool(&ctx, resp.id.with("h"), resp.hovered(), 0.12);
++    glyphs::draw(ui, xr.center(), 22.0 * k.max(0.8), glyphs::CLOSE, theme::with_alpha(theme::lerp_color(grey, Color32::WHITE, hx), calm));
++    if resp.clicked() {
++        app.clock_mode = false;
 +    }
-+    y += time_g.size().y + 4.0;
-+    painter.galley(pos2(x0, y), date_g.clone(), theme::text_dim());
-+    y += date_g.size().y;
-+    if let (Some(g), Some((p, charging))) = (batt_g, batt) {
-+        y += 14.0;
-+        let row_h = g.size().y.max(BATTERY_W * 0.5);
-+        battery_mark(&painter, pos2(x0 + BATTERY_W / 2.0, y + row_h / 2.0), BATTERY_W, p, charging, theme::text_dim());
-+        painter.galley(pos2(x0 + BATTERY_W + 8.0, y + (row_h - g.size().y) / 2.0), g, theme::text_dim());
-+        y += row_h;
-+    }
-+    y += 40.0;
-+    painter.galley(pos2(x0, y), title_g.clone(), theme::text());
-+    y += title_g.size().y + 8.0;
-+    painter.galley(pos2(x0, y), artist_g, theme::text_dim());
 +
++    // ---- the clock: thin-looking digits in fixed slots, the colon two dots
++    let (hh, mm, wd, dd, mo) = super::fx::local_clock();
++    let (time, ampm) = super::fx::clock_parts(hh, mm);
++    let (hours, mins) = time.split_once(':').unwrap_or((time.as_str(), ""));
++    let digits = (hours.chars().count() + mins.chars().count()).max(1) as f32;
++    let zero = widgets::galley(ui, "0", theme::regular(100.0), Color32::WHITE, 400.0);
++    // Tight slots, as the concept sets them: the digits nearly touch.
++    let slot_r = zero.size().x / 100.0 * 0.93;
++    let colon_r = 0.30f32;
++    let fit = |avail: f32| avail / (digits * slot_r + colon_r);
++    let size_s = (371.0 * k).min(fit(col_w));
++    let size_c = (447.0 * k).min(fit(w * 0.62));
++    let size = clk_mix(size_c, size_s, m).round().max(24.0);
++    let slot = slot_r * size;
++    let colon_w = colon_r * size;
++    let group_w = digits * slot + colon_w;
++    let clock_cy = clk_mix(yy(355.0), yy(278.0), m);
++    let mut x = clk_mix(xc - group_w / 2.0, xl, m);
++    for ch in hours.chars() {
++        let g = widgets::galley(ui, &ch.to_string(), theme::regular(size), Color32::WHITE, 400.0);
++        painter.galley(o(x + (slot - g.size().x) / 2.0, clock_cy - g.size().y / 2.0), g, Color32::WHITE);
++        x += slot;
++    }
++    for s in [-1.0f32, 1.0] {
++        painter.circle_filled(o(x + colon_w / 2.0, clock_cy + s * 0.13 * size), 0.024 * size, Color32::from_gray(140));
++    }
++    x += colon_w;
++    for ch in mins.chars() {
++        let g = widgets::galley(ui, &ch.to_string(), theme::regular(size), Color32::WHITE, 400.0);
++        painter.galley(o(x + (slot - g.size().x) / 2.0, clock_cy - g.size().y / 2.0), g, Color32::WHITE);
++        x += slot;
++    }
++    if let Some(ap) = ampm {
++        let g = widgets::galley(ui, ap, theme::semibold((size * 0.09).max(14.0).round()), grey, 100.0);
++        painter.galley(o(x + 12.0 * k, clock_cy + size * 0.34 - g.size().y / 2.0), g, grey);
++    }
++
++    // ---- the date, and the battery, which moves up to the corner when the lyrics go
++    let date = format!("{} · {} {}", super::fx::DAYS[wd % 7], super::fx::MONTHS[(mo as usize).saturating_sub(1).min(11)], dd).to_uppercase();
++    let small = theme::semibold((22.0 * k).max(12.0).round());
++    let date_sp = spaced(ui, &date, small.clone(), 6.5 * k);
++    let date_cy = clk_mix(yy(590.0), yy(482.0), m);
++    date_sp.paint(&painter, clk_mix(xc - date_sp.width / 2.0, xl, m) + dx, date_cy + dy, grey);
++    let batt = super::fx::battery_cached(&ctx);
++    let mut batt_visible = 0.0f32;
++    if let Some((p, charging)) = batt {
++        let sep = spaced(ui, "·", small.clone(), 0.0);
++        let pct = spaced(ui, &format!("{p}%"), small.clone(), 3.0 * k);
++        let icon_w = 28.0 * k;
++        let gap = 14.0 * k;
++        let group = sep.width + gap + icon_w + 10.0 * k + pct.width;
++        batt_visible = group - sep.width - gap;
++        let gx = clk_mix(area.right() - mx - group, xl + date_sp.width + 20.0 * k, m);
++        let gy = clk_mix(area.top() + 77.0 * k, date_cy, m);
++        sep.paint(&painter, gx + dx, gy + dy, theme::with_alpha(grey, m));
++        let ix = gx + sep.width + gap;
++        battery_mark(&painter, o(ix + icon_w / 2.0, gy), icon_w, p, charging, grey);
++        pct.paint(&painter, ix + icon_w + 10.0 * k + dx, gy + dy, grey);
++    }
++
++    // ---- the sleep timer, top right (left of the battery while that is up there too)
++    let sleep = if let Some(end) = app.sleep_end {
++        let mins_left = (((end - tnow).max(0.0)) / 60.0).ceil().max(1.0) as u32;
++        Some(format!("Sleep in {mins_left} min"))
++    } else if app.sleep_song.is_some() {
++        Some("Sleep after this song".to_owned())
++    } else {
++        None
++    };
++    if let Some(text) = sleep {
++        let g = widgets::galley(ui, &text, theme::semibold((21.0 * k).max(12.0).round()), grey, 600.0);
++        let (pad, moon) = (22.0 * k, 18.0 * k);
++        let pill_w = pad + moon + 10.0 * k + g.size().x + pad;
++        let pill_h = 44.0 * k;
++        let right = clk_mix(area.right() - mx - if batt_visible > 0.0 { batt_visible + 28.0 * k } else { 0.0 }, area.right() - mx, m);
++        let rect = Rect::from_min_size(o(right - pill_w, area.top() + 84.0 * k - pill_h / 2.0), vec2(pill_w, pill_h));
++        painter.rect_stroke(rect, pill_h / 2.0, egui::Stroke::new(1.0, Color32::from_white_alpha(28)), egui::StrokeKind::Inside);
++        let mc = pos2(rect.left() + pad + moon / 2.0, rect.center().y);
++        painter.circle_filled(mc, moon * 0.42, grey);
++        painter.circle_filled(mc + vec2(moon * 0.22, -moon * 0.18), moon * 0.36, Color32::BLACK);
++        painter.galley(pos2(rect.left() + pad + moon + 10.0 * k, rect.center().y - g.size().y / 2.0), g, grey);
++    }
++
++    // ---- left column extras (split only): hairline and the sleeve
++    if m > 0.01 {
++        let line_y = yy(578.0);
++        painter.line_segment([o(xl, line_y), o(xl + col_w, line_y)], egui::Stroke::new(1.0, Color32::from_white_alpha((26.0 * m) as u8)));
++        let cover = Rect::from_min_size(o(xl, yy(634.0)), Vec2::splat(112.0 * k));
++        widgets::paint_cover_xfade(ui, egui::Id::new("clock-cover"), cover, &track.thumbs, 16.0 * k, 1.0);
++        if m < 0.999 {
++            painter.rect_filled(cover.expand(1.0), 16.0 * k, Color32::from_black_alpha(((1.0 - m) * 255.0) as u8));
++        }
++    }
++
++    // ---- the song
++    let (name, _) = split_explicit(&track.title);
++    let text_w = clk_mix(w * 0.55, col_w - 142.0 * k, m);
++    let title_g = widgets::galley_wrapped(ui, &name, theme::semibold((clk_mix(28.0, 34.0, m) * k).max(15.0).round()), Color32::WHITE, text_w, 1);
++    let artist_g = widgets::galley_wrapped(ui, &track.artist_line(), theme::regular((clk_mix(21.0, 26.0, m) * k).max(12.0).round()), grey, text_w, 1);
++    let left_x = xl + 142.0 * k;
++    painter.galley(o(clk_mix(xc - title_g.size().x / 2.0, left_x, m), clk_mix(yy(715.0), yy(669.0), m) - title_g.size().y / 2.0), title_g, Color32::WHITE);
++    painter.galley(o(clk_mix(xc - artist_g.size().x / 2.0, left_x, m), clk_mix(yy(760.0), yy(717.0), m) - artist_g.size().y / 2.0), artist_g, grey);
++
++    // ---- the bar and its two times
++    let status = app.audio.status.clone();
++    let total = status.duration().map(|d| d.as_secs_f32()).or(track.duration.map(|d| d as f32)).unwrap_or(0.0);
++    let smooth = status.position_smooth().as_secs_f32();
++    let pos = app.seek_drag.unwrap_or_else(|| app.seek_display(smooth)).min(total.max(0.0));
++    let bar_y = clk_mix(yy(835.0), yy(812.0), m);
++    let hit = Rect::from_min_max(o(clk_mix(xc - 280.0 * k, xl, m), bar_y - 14.0 * k), o(clk_mix(xc + 280.0 * k, xl + col_w, m), bar_y + 14.0 * k));
++    let sresp = ui.interact(hit, ui.scope_id().with("clock-seek"), Sense::click_and_drag());
++    let sresp = if total > 0.0 { sresp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { sresp };
++    let (hit_left, hit_w) = (hit.left(), hit.width().max(1.0));
++    app.seek_pointer(&sresp, total, |p| (((p.x - hit_left) / hit_w).clamp(0.0, 1.0) * total).max(0.0));
++    let focus = theme::anim_bool(&ctx, "clock-seek-h", total > 0.0 && (sresp.hovered() || sresp.dragged()), 0.18);
++    let bar = snapped_bar(ui, hit.left(), hit.right(), hit.center().y, (4.0 + 2.0 * focus) * k.max(0.75));
++    let thick = bar.height();
++    painter.rect_filled(bar, thick / 2.0, Color32::from_white_alpha(34));
++    let frac = if total > 0.0 { (pos / total).clamp(0.0, 1.0) } else { 0.0 };
++    let head = bar.left() + bar.width() * frac;
++    if frac > 0.0 {
++        painter.rect_filled(Rect::from_min_max(bar.min, pos2(head, bar.bottom())), thick / 2.0, Color32::from_white_alpha(245));
++    }
++    if calm > 0.0 && total > 0.0 {
++        painter.circle_filled(pos2(head, bar.center().y), (6.5 + 1.5 * focus) * k.max(0.8), theme::with_alpha(Color32::WHITE, calm));
++    }
++    let tfont = theme::regular((clk_mix(20.0, 22.0, m) * k).max(11.0).round());
++    let g_l = widgets::galley(ui, &super::fmt_time(pos as u32), tfont.clone(), grey, 200.0);
++    let remaining = (total - pos).max(0.0) as u32;
++    let g_r = widgets::galley(ui, &format!("\u{2212}{}", super::fmt_time(remaining)), tfont, grey, 200.0);
++    let times_y = hit.center().y + 30.0 * k;
++    painter.galley(pos2(hit.left(), times_y - g_l.size().y / 2.0), g_l, grey);
++    painter.galley(pos2(hit.right() - g_r.size().x, times_y - g_r.size().y / 2.0), g_r, grey);
++
++    // ---- the transport, awake only: previous, play, next, and the lyrics beside it
++    let live = calm > 0.25;
++    let tcx = clk_mix(xc, xl + col_w / 2.0, m);
++    let tcy = clk_mix(yy(955.0), yy(934.0), m);
++    let step = 93.0 * k;
++    let ink = |hover: f32| theme::with_alpha(theme::lerp_color(Color32::from_white_alpha(205), Color32::WHITE, hover), calm);
++    let (r, hv) = clock_hit(ui, "clock-prev", o(tcx - step, tcy), 56.0 * k, "Previous", live);
++    glyphs::draw(ui, r.rect.center(), 30.0 * k.max(0.8), glyphs::PREVIOUS, ink(hv));
++    if r.clicked() && live {
++        app.prev();
++    }
++    let playing = app.playing() || app.buffering;
++    let (r, hv) = clock_hit(ui, "clock-play", o(tcx, tcy), 58.0 * k, if playing { "Pause" } else { "Play" }, live);
++    let c = r.rect.center();
++    painter.circle_stroke(c, 26.0 * k.max(0.8), egui::Stroke::new(1.4, theme::with_alpha(theme::lerp_color(Color32::from_white_alpha(80), Color32::from_white_alpha(210), hv), calm)));
++    let morph = theme::anim_bool(&ctx, "clock-play-morph", playing, 0.18);
++    if morph < 1.0 {
++        glyphs::draw(ui, c, 22.0 * k.max(0.8), glyphs::PLAY, theme::with_alpha(ink(hv), 1.0 - morph));
++    }
++    if morph > 0.0 {
++        glyphs::draw(ui, c, 22.0 * k.max(0.8), glyphs::PAUSE, theme::with_alpha(ink(hv), morph));
++    }
++    if r.clicked() && live {
++        app.toggle();
++    }
++    let (r, hv) = clock_hit(ui, "clock-next", o(tcx + step, tcy), 56.0 * k, "Next", live);
++    glyphs::draw(ui, r.rect.center(), 30.0 * k.max(0.8), glyphs::NEXT, ink(hv));
++    if r.clicked() && live {
++        app.next();
++    }
 +    if wide {
-+        let rect = Rect::from_min_max(pos2(area.left() + left_w + gutter, area.top() + 8.0), pos2(area.right(), area.bottom() - 8.0));
++        let (r, hv) = clock_hit(ui, "clock-lyrics", o(tcx + step * 2.0 - 4.0 * k, tcy), 56.0 * k, "Lyrics", live);
++        let on = app.clock_lyrics && !app.no_lyrics();
++        let lit = theme::anim_bool(&ctx, "clock-lyrics-on", on, 0.2);
++        painter.circle_filled(r.rect.center(), 24.0 * k.max(0.8), Color32::from_white_alpha((24.0 * lit * calm) as u8));
++        let base = theme::lerp_color(Color32::from_white_alpha(110), Color32::from_white_alpha(235), lit);
++        glyphs::draw(ui, r.rect.center(), 28.0 * k.max(0.8), glyphs::LYRICS, theme::with_alpha(theme::lerp_color(base, Color32::WHITE, hv), calm));
++        if r.clicked() && live {
++            app.clock_lyrics = !app.clock_lyrics;
++        }
++    }
++
++    // ---- what plays next, bottom right, split only
++    if m > 0.01
++        && let Some(next) = app.queue.upcoming().map(|t| split_explicit(&t.title).0)
++    {
++        let label = spaced(ui, "UP NEXT", theme::semibold((15.0 * k).max(10.0).round()), 3.4 * k);
++        let name_g = widgets::galley_wrapped(ui, &next, theme::semibold((21.0 * k).max(12.0).round()), Color32::WHITE, w * 0.3, 1);
++        let right = area.right() - mx;
++        let y = area.bottom() - 82.0 * k;
++        let name_x = right - name_g.size().x;
++        painter.galley_with_override_text_color(pos2(name_x, y - name_g.size().y / 2.0), name_g, theme::with_alpha(Color32::from_gray(215), m));
++        label.paint(&painter, name_x - 18.0 * k - label.width, y, theme::with_alpha(faint, m));
++    }
++
++    // ---- the words, split only: they fade rather than move, so the rest can glide past them
++    if m > 0.01 {
++        let rect = Rect::from_min_max(pos2(xl + col_w + gutter, area.top() + h * 0.1), pos2(area.right() - mx, area.bottom() - h * 0.1));
 +        let mut rui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
 +        rui.set_clip_rect(rect.intersect(ui.clip_rect()));
 +        // The words share the window with the clock, so they're set a little smaller than in the player.
@@ -7665,13 +8185,17 @@ index 28fc376..f4129b5 100644
 +        app.lyric_prefs.text_scale = (scale * 0.8).max(0.4);
 +        lyrics_panel(app, &mut rui, rect, now, false, karaoke::Surface::Player);
 +        app.lyric_prefs.text_scale = scale;
++        if m < 0.999 {
++            // The ground is pure black, so a black veil is a fade whatever the panel paints with.
++            painter.rect_filled(rect.expand(2.0), 0.0, Color32::from_black_alpha(((1.0 - m) * 255.0) as u8));
++        }
 +    }
 +}
 +
  /// Apple's picture-in-picture mark: a centered screen with a smaller inset at its lower
  /// right. Drawn rather than carried as an asset — the icon font has no PiP glyph.
  fn pip_mark(ui: &Ui, c: egui::Pos2, s: f32, tint: Color32) {
-@@ -527,7 +851,7 @@ fn pip_mark(ui: &Ui, c: egui::Pos2, s: f32, tint: Color32) {
+@@ -527,7 +1071,7 @@ fn pip_mark(ui: &Ui, c: egui::Pos2, s: f32, tint: Color32) {
  
  /// Apple's Sing mark toggles full vocal reduction from the player header. Drawn rather
  /// than carried as an asset — the icon set has no mic-with-sparkles glyph.
@@ -7680,7 +8204,7 @@ index 28fc376..f4129b5 100644
      let ctx = ui.ctx();
      let c = rect.center();
      let disc = named(ui.interact(rect, ui.scope_id().with("np-sing"), Sense::click()), "Sing")
-@@ -536,12 +860,15 @@ fn sing_button(app: &mut App, ui: &mut Ui, rect: Rect) {
+@@ -536,12 +1080,15 @@ fn sing_button(app: &mut App, ui: &mut Ui, rect: Rect) {
      let h = theme::anim_bool(ctx, disc.id.with("h"), disc.hovered(), 0.15);
      // Idle wears the frosted disc the player's other chrome uses; engaged is the lit
      // one the corner toggles take.
@@ -7698,7 +8222,7 @@ index 28fc376..f4129b5 100644
      if disc.clicked() {
          app.sing = !app.sing;
          app.sing_level = 1.0;
-@@ -588,10 +915,7 @@ fn volume_pill(app: &mut App, ui: &mut Ui, rect: Rect) {
+@@ -588,10 +1135,7 @@ fn volume_pill(app: &mut App, ui: &mut Ui, rect: Rect) {
      let resp = named(ui.interact(track.expand(8.0), ui.scope_id().with("np-vol"), Sense::click_and_drag()), "Volume").on_hover_cursor(egui::CursorIcon::PointingHand);
      let h = theme::anim_bool(ctx, resp.id.with("h"), resp.hovered() || resp.dragged(), 0.15);
      ui.painter().rect_filled(track, 2.0, Color32::from_white_alpha(58));
@@ -7710,7 +8234,7 @@ index 28fc376..f4129b5 100644
      if let Some(p) = resp.interact_pointer_pos()
          && (resp.dragged() || resp.clicked())
      {
-@@ -613,6 +937,50 @@ fn volume_pill(app: &mut App, ui: &mut Ui, rect: Rect) {
+@@ -613,6 +1157,50 @@ fn volume_pill(app: &mut App, ui: &mut Ui, rect: Rect) {
      }
  }
  
@@ -7761,7 +8285,7 @@ index 28fc376..f4129b5 100644
  /// An engaged transport mark: the bare glyph, inked in the accent. Nothing sits behind it —
  /// off it is tertiary white, on it is themed, and the change is the whole announcement.
  pub(super) fn lit_mark(app: &App, on: f32, off: Color32) -> Color32 {
-@@ -635,8 +1003,10 @@ fn split_explicit(title: &str) -> (String, bool) {
+@@ -635,8 +1223,10 @@ fn split_explicit(title: &str) -> (String, bool) {
  
  /// Size of the artwork laid out in `col`: what is left once the sleeve's information,
  /// its bar and the transport underneath it have taken their room.
@@ -7774,7 +8298,7 @@ index 28fc376..f4129b5 100644
  }
  
  /// The sleeve: art, title and artists, the seek line with its two times, then the
-@@ -716,7 +1086,9 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -716,7 +1306,9 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      let heard = if hold.is_some() { track.clone() } else { app.playing_track().cloned().unwrap_or_else(|| track.clone()) };
      let look = app.look();
      let cs = &look.cover;
@@ -7785,7 +8309,7 @@ index 28fc376..f4129b5 100644
      let round = cs.shape != Shape::Rounded;
      let radius = if round { side / 2.0 } else { cs.radius.clamp(0.0, side / 2.0) };
      // Apple draws the sleeve smaller while the song is held: the layout stays put, only the
-@@ -735,15 +1107,13 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -735,15 +1327,13 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          .best_part
          .as_ref()
          .filter(|(id, _)| app.playing_id() == Some(id.as_str()))
@@ -7807,7 +8331,7 @@ index 28fc376..f4129b5 100644
      // Spotify's canvas is parked for now: no lookup, no decoder, no picture. Everything
      // under it (the state, the backend ask, the loop, the cache) stays ready to switch
      // back on.
-@@ -803,6 +1173,10 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -803,6 +1393,10 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
                  if cs.brightness < 0.99 {
                      ui.painter().rect_filled(draw, draw_cr, theme::shade(1.0 - cs.brightness));
                  }
@@ -7818,7 +8342,7 @@ index 28fc376..f4129b5 100644
              }
          }
          // A handoff still shows the outgoing song; the stats are the incoming one's.
-@@ -815,11 +1189,27 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -815,11 +1409,27 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      let x0 = art.left();
      let info_y = art.bottom() + 22.0;
      // The Best Part disc, the star and the ⋯ menu share the information line's right end.
@@ -7848,7 +8372,7 @@ index 28fc376..f4129b5 100644
      // The name is the way into the song's own sheet — the ⋯ menu no longer carries it.
      let about = ui.interact(tr.expand2(vec2(0.0, 3.0)), ui.scope_id().with("np-about"), Sense::click());
      let about = named(about, "About song").on_hover_cursor(egui::CursorIcon::PointingHand);
-@@ -841,7 +1231,16 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -841,7 +1451,16 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          line = format!("{line} — {}", album.name);
      }
      let line_w = text_w;
@@ -7866,7 +8390,7 @@ index 28fc376..f4129b5 100644
      // The album after the em dash opens its page too, underlined like the artists.
      if let Some(album) = track.album.as_ref().filter(|a| !a.name.is_empty())
          && let Some(id) = album.id.clone()
-@@ -865,13 +1264,18 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -865,13 +1484,18 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
              }
          }
      }
@@ -7886,7 +8410,7 @@ index 28fc376..f4129b5 100644
          let bresp = ui.interact(disc_r, ui.scope_id().with("np-best-part"), Sense::click());
          let bresp = named(bresp, "Best Part").on_hover_text("Skip to the part of the song people replay most").on_hover_cursor(egui::CursorIcon::PointingHand);
          let bh = theme::anim_bool(ui.ctx(), bresp.id.with("h"), bresp.hovered(), 0.1) * bp;
-@@ -886,7 +1290,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -886,7 +1510,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      // The star: a 30 px disc that washes under the pointer and fills in the accent
      // once liked. The ⋯ menu sits at the line's end, as on music.youtube.com.
      let liked = app.liked.contains(&heard.id);
@@ -7895,7 +8419,7 @@ index 28fc376..f4129b5 100644
      let sr = ui.interact(star, ui.scope_id().with(("np-like", &heard.id)), Sense::click());
      let sr = named(sr, if liked { "Remove from favourites" } else { "Add to favourites" }).on_hover_cursor(egui::CursorIcon::PointingHand);
      let sh = theme::anim_bool(ui.ctx(), sr.id.with("h"), sr.hovered(), 0.1);
-@@ -905,11 +1309,16 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -905,11 +1529,16 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          // The other half of the star: a right click tells YouTube the song isn't wanted.
          app.actions.push(Action::Dislike(heard.clone()));
      } else if sr.clicked() {
@@ -7913,7 +8437,7 @@ index 28fc376..f4129b5 100644
  
      // Seek: a 4 px line that grows under the pointer, its times below.
      let status = app.audio.status.clone();
-@@ -936,7 +1345,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -936,7 +1565,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          Some((_, _, pos)) => *pos,
          None => status.position_smooth().as_secs_f32(),
      };
@@ -7922,7 +8446,7 @@ index 28fc376..f4129b5 100644
      // The bar and its row of marks come first, directly under the song's name: elapsed
      // at the left, the stream's name centred, the remaining time at the right — all three
      // on one line, as the reference sets them. The transport a step below, the step being
-@@ -944,72 +1353,82 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -944,72 +1573,82 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      // Transport first, because its measures set the step under the times line: the row is
      // spread over the sleeve's own width — the outer pair a hair inside its edges, the
      // skips a little under a quarter of the side out from the play button.
@@ -8032,7 +8556,7 @@ index 28fc376..f4129b5 100644
      // The marks are primary white, an off shuffle or repeat tertiary; a pressed button
      // shrinks to 90%, as the reference's does.
      let ink = |h: f32, base: f32, on: f32| theme::with_alpha(theme::lerp_color(theme::with_alpha(Color32::WHITE, base), Color32::WHITE, h), on);
-@@ -1023,26 +1442,26 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -1023,26 +1662,26 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), live && resp.hovered(), 0.1);
          let p = theme::anim_bool(ui.ctx(), resp.id.with("p"), live && resp.is_pointer_button_down_on(), 0.1);
          if h > 0.0 {
@@ -8064,7 +8588,7 @@ index 28fc376..f4129b5 100644
      let mark = ink(h, 1.0, dim);
      let morph = theme::anim_bool(ui.ctx(), "np-play-morph", app.playing() || app.buffering, 0.18);
      if app.buffering {
-@@ -1064,7 +1483,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -1064,7 +1703,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          app.toggle();
      }
      let (r, h, p) = btn(ui, 3, "next", "Next", enabled);
@@ -8073,7 +8597,7 @@ index 28fc376..f4129b5 100644
      if r.clicked() && enabled {
          app.next();
      }
-@@ -1076,8 +1495,8 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -1076,8 +1715,8 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      let looping = app.queue.repeat != Repeat::Off;
      let (r, h, p) = btn(ui, 4, "repeat", repeat_name, true);
      let ron = theme::anim_bool(ui.ctx(), r.id.with("on"), looping, 0.25);
@@ -8084,7 +8608,7 @@ index 28fc376..f4129b5 100644
      if r.clicked() {
          app.queue.repeat = match app.queue.repeat {
              Repeat::Off => Repeat::All,
-@@ -1085,6 +1504,171 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -1085,6 +1724,171 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
              Repeat::One => Repeat::Off,
          };
      }
@@ -8256,7 +8780,7 @@ index 28fc376..f4129b5 100644
  }
  
  /// The Best Part mark: the music note the button has always carried, with the skip mark
-@@ -1267,7 +1851,7 @@ fn synced(app: &mut App, ui: &mut Ui, rect: Rect, id: &str, lyrics: &Lyrics, now
+@@ -1267,7 +2071,7 @@ fn synced(app: &mut App, ui: &mut Ui, rect: Rect, id: &str, lyrics: &Lyrics, now
  fn plain_lyrics(app: &mut App, ui: &mut Ui, rect: Rect, lyrics: &Lyrics, surface: karaoke::Surface) {
      let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
      let scroll_id = match surface { karaoke::Surface::Player => "plain-lyrics", karaoke::Surface::Sidebar => "sidebar-plain-lyrics" };
@@ -8265,7 +8789,7 @@ index 28fc376..f4129b5 100644
          ui.label(egui::RichText::new("These lyrics aren't synced").font(theme::regular(13.0)).color(theme::text_faint()));
          ui.add_space(14.0);
          let style = &app.look().lyrics;
-@@ -1317,7 +1901,7 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
+@@ -1317,7 +2121,7 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
          let below = (ui.ctx().content_rect().bottom() - resp.rect.bottom() - 20.0).max(160.0);
          let max_height = below.min((ui.ctx().content_rect().height() - frame_height - 16.0).max(1.0));
          ui.set_max_height(max_height);
@@ -8274,7 +8798,7 @@ index 28fc376..f4129b5 100644
              ui.add_space(4.0);
              if lyrics_shown(app, ui.ctx()) && app.lyrics.is_some() {
                  // First in the menu, so unfolding it only ever adds rows below the ⋯:
-@@ -1356,6 +1940,30 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
+@@ -1356,6 +2160,30 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
              if widgets::menu_action(ui, Some(icon::THUMBS_DOWN), "Dislike") {
                  app.actions.push(Action::Dislike(track.clone()));
              }
@@ -8305,7 +8829,7 @@ index 28fc376..f4129b5 100644
              // Both shares answer for the same song — its own address and a card of its
              // lyrics — so they sit in one section.
              menu_divider(ui);
-@@ -1373,6 +1981,21 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
+@@ -1373,6 +2201,21 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
      });
  }
  
@@ -10329,7 +10853,7 @@ index 0ecb179..5168e1d 100644
          // A needle this device moved is the room's to hear about; `publish` keeps telling
          // it until the room agrees. Only hand seeks come through here — the sync's own
 diff --git a/src/ui/responses.rs b/src/ui/responses.rs
-index 706e59a..fa9e6a7 100644
+index 706e59a..74a85d6 100644
 --- a/src/ui/responses.rs
 +++ b/src/ui/responses.rs
 @@ -289,7 +289,7 @@ impl App {
@@ -10393,17 +10917,52 @@ index 706e59a..fa9e6a7 100644
          }
          self.toast(msg);
      }
-@@ -840,7 +846,7 @@ const MAX_SKIPS: u32 = 3;
+@@ -743,6 +749,7 @@ impl App {
+             } else {
+                 msg
+             };
++            log::warn!("can't play \"{title}\": {reason}");
+             let has_next = !self.queue.at_end() && self.queue.index.is_some();
+             // Skipping can't help when the account is the problem: the rest of
+             // an album like this needs it too. Stop on the song instead.
+@@ -752,11 +759,11 @@ impl App {
+             } else if has_next && self.skip_streak < MAX_SKIPS {
+                 // Don't stall the queue on one unplayable song.
+                 self.skip_streak += 1;
+-                self.toast(format!("Skipped \"{title}\": {reason}"));
++                self.toast(format!("Skipped \"{title}\": {}", crate::friendly::play_reason(&reason)));
+                 self.next();
+             } else {
+                 self.skip_streak = 0;
+-                self.toast(format!("Can't play \"{title}\": {reason}"));
++                self.toast(format!("Can't play \"{title}\": {}", crate::friendly::play_reason(&reason)));
+             }
+         }
+     }
+@@ -839,8 +846,11 @@ const MAX_SKIPS: u32 = 3;
+ /// same way.
  fn account_block(msg: &str, logged_in: bool) -> Option<&'static str> {
      let m = msg.to_ascii_lowercase();
-     if m.contains("premium") {
+-    if m.contains("premium") {
 -        Some("\"{title}\" needs YouTube Music Premium")
++    if crate::friendly::offline(msg) {
++        // Skipping can't help when the internet is the problem.
++        Some(crate::friendly::NO_CONNECTION)
++    } else if m.contains("premium") {
 +        Some("\"{title}\" needs Premium")
      } else if !logged_in && (m.contains("sign in") || m.contains("age-restricted")) {
          Some("Sign in to play \"{title}\"")
      } else {
+@@ -866,5 +876,7 @@ mod account_block_tests {
+         assert!(account_block("sign in to play this song", true).is_none());
+         assert!(account_block("This video is only available to Music Premium members", true).is_some());
+         assert!(account_block("decode: end of stream", false).is_none());
++        // No internet: skipping through the queue can't help either.
++        assert!(account_block("error sending request for url (https://music.youtube.com/)", true).is_some());
+     }
+ }
 diff --git a/src/ui/shell.rs b/src/ui/shell.rs
-index 96240d4..7388809 100644
+index 96240d4..4bcd6a7 100644
 --- a/src/ui/shell.rs
 +++ b/src/ui/shell.rs
 @@ -61,7 +61,8 @@ pub fn base_color(app: &App) -> Color32 {
@@ -11360,7 +11919,7 @@ index 96240d4..7388809 100644
 +            // dot that says what kind of message it is: red for a failure, green for a thing
 +            // done, grey for the rest. The words stay white whatever the page is wearing.
 +            let lower = msg.to_lowercase();
-+            let failed = ["fail", "error", "couldn't", "can't", "cannot", "refused", "expired", "not found"].iter().any(|w| lower.contains(w));
++            let failed = ["fail", "error", "couldn't", "can't", "cannot", "refused", "expired", "not found", "no connection", "no sound", "try again", "isn't available", "disconnected"].iter().any(|w| lower.contains(w));
 +            let done = ["success", "added", "created", "deleted", "saved", "copied", "pinned", "removed", "updated"].iter().any(|w| lower.contains(w));
 +            let dot = if failed {
 +                Color32::from_rgb(255, 105, 97)
