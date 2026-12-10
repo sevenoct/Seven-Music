@@ -1,5 +1,5 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 2b4d077..d532173 100644
+index 2b4d077..49fb6e1 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -4,7 +4,7 @@ version = "2.1.0"
@@ -16,7 +16,7 @@ index 2b4d077..d532173 100644
  # WASAPI exclusive output for bit-perfect playback (bitperfect.rs).
  wasapi = "0.27.0"
 -windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Variant", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_MediaFoundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Variant", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
++windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Media_MediaFoundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_Variant", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
  
  [target.'cfg(target_os = "linux")'.dependencies]
  # The Secret Service (GNOME Keyring, KWallet) for the sign-ins.
@@ -6823,6 +6823,22 @@ index dd4bb69..d6a1162 100644
              ));
          }
          let mut child = command.process_group(0).stdout(Stdio::piped()).spawn()?;
+diff --git a/src/deeplink.rs b/src/deeplink.rs
+index ff0aea5..93be2ef 100644
+--- a/src/deeplink.rs
++++ b/src/deeplink.rs
+@@ -126,6 +126,11 @@ pub fn take() -> Vec<Link> {
+     std::mem::take(&mut *PENDING.lock().unwrap())
+ }
+ 
++/// Ask for the window to come up, as a later launch does: the dynamic island's click.
++pub fn request_show() {
++    SHOW.store(true, std::sync::atomic::Ordering::Relaxed);
++}
++
+ /// Whether a later launch asked for the window since the last call.
+ pub fn take_show() -> bool {
+     SHOW.swap(false, std::sync::atomic::Ordering::Relaxed)
 diff --git a/src/deeplink/linux.rs b/src/deeplink/linux.rs
 index ed287e4..49dc728 100644
 --- a/src/deeplink/linux.rs
@@ -7409,6 +7425,1047 @@ index 00222bc..2787b9c 100644
                  }
                  anyhow::bail!("the addon refused the request (sign-in required)");
              }
+diff --git a/src/island.rs b/src/island.rs
+new file mode 100644
+index 0000000..ef6ed29
+--- /dev/null
++++ b/src/island.rs
+@@ -0,0 +1,1035 @@
++//! The dynamic island: a small pill at the top of the screen that shows what is playing
++//! while Seven is minimized or in the tray, and grows into the player's controls under the
++//! pointer. It is a window of its own, drawn here with the app's fonts, so it keeps working
++//! when the main window is hidden. Windows only; elsewhere every call does nothing.
++
++#![allow(dead_code)]
++
++use std::sync::atomic::AtomicBool;
++use std::sync::{Arc, Mutex, MutexGuard};
++use std::time::Instant;
++
++/// A square cover, straight-alpha RGBA.
++pub struct Cover {
++    pub size: u32,
++    pub rgba: Vec<u8>,
++}
++
++/// What the island shows: the player's state as of its last look.
++#[derive(Clone)]
++pub struct State {
++    /// Every condition for showing it is met (the window is minimized or in the tray, a song
++    /// is loaded, the setting is on). The island adds its own: it fades out after a pause.
++    pub show: bool,
++    pub track: String,
++    pub title: String,
++    pub artist: String,
++    pub playing: bool,
++    pub pos_ms: u64,
++    pub dur_ms: u64,
++    /// When `pos_ms` was read: while playing the island moves on from there by itself.
++    pub sampled: Instant,
++    pub volume: f32,
++    pub lyrics_key: u64,
++    /// Timed lyrics (start in ms, text; empty text is a gap), or none.
++    pub lyrics: Option<Arc<Vec<(i64, String)>>>,
++    pub cover_track: String,
++    pub cover: Option<Arc<Cover>>,
++    pub accent: [u8; 3],
++}
++
++impl Default for State {
++    fn default() -> Self {
++        Self {
++            show: false,
++            track: String::new(),
++            title: String::new(),
++            artist: String::new(),
++            playing: false,
++            pos_ms: 0,
++            dur_ms: 0,
++            sampled: Instant::now(),
++            volume: 1.0,
++            lyrics_key: 0,
++            lyrics: None,
++            cover_track: String::new(),
++            cover: None,
++            accent: [224, 224, 224],
++        }
++    }
++}
++
++/// What the island asks of the player.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum Cmd {
++    Toggle,
++    Next,
++    Prev,
++    /// Seconds into the song.
++    Seek(f32),
++    /// 0..1
++    Volume(f32),
++    /// Bring Seven's window back.
++    Open,
++}
++
++struct Shared {
++    state: Mutex<State>,
++    cmds: Mutex<Vec<Cmd>>,
++    quit: AtomicBool,
++    wake: Box<dyn Fn() + Send + Sync>,
++}
++
++fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
++    m.lock().unwrap_or_else(|e| e.into_inner())
++}
++
++/// A handle that writes the island's state from anywhere (a download finishing, say).
++#[derive(Clone)]
++pub struct Link(Arc<Shared>);
++
++impl Link {
++    pub fn set(&self, f: impl FnOnce(&mut State)) {
++        f(&mut lock(&self.0.state));
++    }
++
++    pub fn get<R>(&self, f: impl FnOnce(&State) -> R) -> R {
++        f(&lock(&self.0.state))
++    }
++}
++
++pub struct Island {
++    link: Link,
++    thread: Option<std::thread::JoinHandle<()>>,
++}
++
++impl Island {
++    /// `fonts`: the app's font definitions, so the text matches. `wake` brings the player's
++    /// loop round when the island has asked for something while the window is hidden.
++    pub fn new(fonts: egui::FontDefinitions, wake: impl Fn() + Send + Sync + 'static) -> Self {
++        let shared = Arc::new(Shared { state: Mutex::new(State::default()), cmds: Mutex::new(Vec::new()), quit: AtomicBool::new(false), wake: Box::new(wake) });
++        #[cfg(windows)]
++        let thread = {
++            let shared = shared.clone();
++            std::thread::Builder::new().name("island".into()).spawn(move || win::run(shared, fonts)).ok()
++        };
++        #[cfg(not(windows))]
++        let thread = {
++            let _ = fonts;
++            None
++        };
++        Self { link: Link(shared), thread }
++    }
++
++    pub fn link(&self) -> Link {
++        self.link.clone()
++    }
++
++    pub fn set(&self, f: impl FnOnce(&mut State)) {
++        self.link.set(f);
++    }
++
++    pub fn get<R>(&self, f: impl FnOnce(&State) -> R) -> R {
++        self.link.get(f)
++    }
++
++    /// What the island has asked for since the last call.
++    pub fn take(&self) -> Vec<Cmd> {
++        std::mem::take(&mut *lock(&self.link.0.cmds))
++    }
++}
++
++impl Drop for Island {
++    fn drop(&mut self) {
++        self.link.0.quit.store(true, std::sync::atomic::Ordering::Relaxed);
++        if let Some(t) = self.thread.take() {
++            let _ = t.join();
++        }
++    }
++}
++
++#[cfg(windows)]
++mod win {
++    use std::collections::HashMap;
++    use std::sync::Arc;
++    use std::sync::atomic::{AtomicBool, Ordering};
++    use std::time::{Duration, Instant};
++
++    use egui::epaint::text::{Fonts, Galley};
++    use egui::{Color32, FontDefinitions};
++    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
++    use windows::Win32::Graphics::Gdi::{
++        AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW, HBITMAP, HDC, HGDIOBJ,
++        MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, ReleaseDC, SelectObject,
++    };
++    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
++    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
++    use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
++    use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
++    use windows::Win32::UI::WindowsAndMessaging::{
++        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MA_NOACTIVATE, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SW_HIDE, SWP_NOACTIVATE,
++        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WNDCLASSW,
++        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
++    };
++    use windows::core::w;
++
++    use super::{Cmd, Cover, Shared, State, lock};
++    use crate::theme;
++
++    // Sizes are in points (96 dpi pixels); `ppp` turns them into the monitor's pixels.
++    const WIN_W: f32 = 420.0;
++    const WIN_H: f32 = 160.0;
++    const TOP: f32 = 8.0;
++    const PILL: (f32, f32) = (250.0, 34.0);
++    const CARD: (f32, f32) = (400.0, 128.0);
++    /// How long the pill stays after a pause before it fades away.
++    const PAUSE_GRACE: Duration = Duration::from_secs(9);
++
++    static DOWN: AtomicBool = AtomicBool::new(false);
++    static PRESSED: AtomicBool = AtomicBool::new(false);
++    static RELEASED: AtomicBool = AtomicBool::new(false);
++
++    unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
++        unsafe {
++            match msg {
++                // Clicking it must never take the keyboard from what the person is typing in.
++                WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
++                WM_LBUTTONDOWN => {
++                    DOWN.store(true, Ordering::Relaxed);
++                    PRESSED.store(true, Ordering::Relaxed);
++                    let _ = SetCapture(hwnd);
++                    LRESULT(0)
++                }
++                WM_LBUTTONUP => {
++                    DOWN.store(false, Ordering::Relaxed);
++                    RELEASED.store(true, Ordering::Relaxed);
++                    let _ = ReleaseCapture();
++                    LRESULT(0)
++                }
++                WM_ERASEBKGND => LRESULT(1),
++                _ => DefWindowProcW(hwnd, msg, wp, lp),
++            }
++        }
++    }
++
++    fn create() -> Option<HWND> {
++        unsafe {
++            let module = GetModuleHandleW(None).ok()?;
++            let class = w!("SevenDynamicIsland");
++            let wc = WNDCLASSW {
++                lpfnWndProc: Some(wndproc),
++                hInstance: module.into(),
++                lpszClassName: class,
++                hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
++                ..Default::default()
++            };
++            RegisterClassW(&wc);
++            CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("Seven"), WS_POPUP, 0, 0, 16, 16, None, None, Some(module.into()), None).ok()
++        }
++    }
++
++    /// The window's pixels: a top-down 32-bit bitmap the layered window takes as it is.
++    struct Surface {
++        w: i32,
++        h: i32,
++        mem: HDC,
++        bmp: HBITMAP,
++        old: HGDIOBJ,
++        bits: *mut u8,
++    }
++
++    impl Surface {
++        fn new(w: i32, h: i32) -> Option<Self> {
++            unsafe {
++                let screen = GetDC(None);
++                let mem = CreateCompatibleDC(Some(screen));
++                let _ = ReleaseDC(None, screen);
++                let info = BITMAPINFO {
++                    bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
++                    ..Default::default()
++                };
++                let mut bits = std::ptr::null_mut();
++                let Ok(bmp) = CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
++                    let _ = DeleteDC(mem);
++                    return None;
++                };
++                if bits.is_null() {
++                    let _ = DeleteObject(bmp.into());
++                    let _ = DeleteDC(mem);
++                    return None;
++                }
++                let old = SelectObject(mem, bmp.into());
++                Some(Self { w, h, mem, bmp, old, bits: bits as *mut u8 })
++            }
++        }
++
++        fn present(&self, hwnd: HWND, canvas: &Canvas, x: i32, y: i32) {
++            unsafe {
++                std::ptr::copy_nonoverlapping(canvas.px.as_ptr(), self.bits, (self.w * self.h * 4) as usize);
++                let screen = GetDC(None);
++                let dst = POINT { x, y };
++                let src = POINT { x: 0, y: 0 };
++                let size = SIZE { cx: self.w, cy: self.h };
++                let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
++                let _ = UpdateLayeredWindow(hwnd, Some(screen), Some(&dst), Some(&size), Some(self.mem), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
++                let _ = ReleaseDC(None, screen);
++            }
++        }
++    }
++
++    impl Drop for Surface {
++        fn drop(&mut self) {
++            unsafe {
++                SelectObject(self.mem, self.old);
++                let _ = DeleteObject(self.bmp.into());
++                let _ = DeleteDC(self.mem);
++            }
++        }
++    }
++
++    /// Premultiplied BGRA, drawn with anti-aliased shapes and egui's glyph atlas.
++    struct Canvas {
++        w: usize,
++        h: usize,
++        px: Vec<u8>,
++    }
++
++    type Rgb = [f32; 3];
++    type Clip = [f32; 4];
++
++    fn sd_rrect(px: f32, py: f32, cx: f32, cy: f32, hw: f32, hh: f32, r: f32) -> f32 {
++        let qx = (px - cx).abs() - (hw - r);
++        let qy = (py - cy).abs() - (hh - r);
++        qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
++    }
++
++    impl Canvas {
++        fn new(w: usize, h: usize) -> Self {
++            Self { w, h, px: vec![0; w * h * 4] }
++        }
++
++        fn clear(&mut self) {
++            self.px.fill(0);
++        }
++
++        fn put(&mut self, x: usize, y: usize, rgb: Rgb, a: f32) {
++            if a <= 0.0 || x >= self.w || y >= self.h {
++                return;
++            }
++            let a = a.min(1.0);
++            let inv = 1.0 - a;
++            let i = (y * self.w + x) * 4;
++            let p = &mut self.px[i..i + 4];
++            p[0] = (rgb[2] * a + p[0] as f32 * inv + 0.5) as u8;
++            p[1] = (rgb[1] * a + p[1] as f32 * inv + 0.5) as u8;
++            p[2] = (rgb[0] * a + p[2] as f32 * inv + 0.5) as u8;
++            p[3] = (255.0 * a + p[3] as f32 * inv + 0.5) as u8;
++        }
++
++        fn rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, rgb: Rgb, alpha: f32, clip: Clip) {
++            if alpha <= 0.0 || w <= 0.0 || h <= 0.0 {
++                return;
++            }
++            let (hw, hh) = (w / 2.0, h / 2.0);
++            let (cx, cy) = (x + hw, y + hh);
++            let r = r.min(hw).min(hh).max(0.0);
++            let x0 = (x.max(clip[0]) - 1.0).floor().max(0.0) as usize;
++            let x1 = ((x + w).min(clip[2]) + 1.0).ceil().max(0.0).min(self.w as f32) as usize;
++            let y0 = (y.max(clip[1]) - 1.0).floor().max(0.0) as usize;
++            let y1 = ((y + h).min(clip[3]) + 1.0).ceil().max(0.0).min(self.h as f32) as usize;
++            for j in y0..y1 {
++                for i in x0..x1 {
++                    let (px, py) = (i as f32 + 0.5, j as f32 + 0.5);
++                    if px < clip[0] || px >= clip[2] || py < clip[1] || py >= clip[3] {
++                        continue;
++                    }
++                    let cov = (0.5 - sd_rrect(px, py, cx, cy, hw, hh, r)).clamp(0.0, 1.0);
++                    if cov > 0.0 {
++                        self.put(i, j, rgb, alpha * cov);
++                    }
++                }
++            }
++        }
++
++        /// A convex polygon, in either winding.
++        fn poly(&mut self, pts: &[[f32; 2]], rgb: Rgb, alpha: f32, clip: Clip) {
++            let n = pts.len();
++            if n < 3 || alpha <= 0.0 {
++                return;
++            }
++            let mut area = 0.0;
++            for i in 0..n {
++                let (a, b) = (pts[i], pts[(i + 1) % n]);
++                area += a[0] * b[1] - b[0] * a[1];
++            }
++            let sgn = if area >= 0.0 { 1.0 } else { -1.0 };
++            let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
++            for p in pts {
++                for k in 0..2 {
++                    lo[k] = lo[k].min(p[k]);
++                    hi[k] = hi[k].max(p[k]);
++                }
++            }
++            let x0 = (lo[0].max(clip[0]) - 1.0).floor().max(0.0) as usize;
++            let x1 = (hi[0].min(clip[2]) + 1.0).ceil().max(0.0).min(self.w as f32) as usize;
++            let y0 = (lo[1].max(clip[1]) - 1.0).floor().max(0.0) as usize;
++            let y1 = (hi[1].min(clip[3]) + 1.0).ceil().max(0.0).min(self.h as f32) as usize;
++            for j in y0..y1 {
++                for i in x0..x1 {
++                    let (px, py) = (i as f32 + 0.5, j as f32 + 0.5);
++                    if px < clip[0] || px >= clip[2] || py < clip[1] || py >= clip[3] {
++                        continue;
++                    }
++                    let mut d = f32::MAX;
++                    for k in 0..n {
++                        let (a, b) = (pts[k], pts[(k + 1) % n]);
++                        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
++                        let len = dx.hypot(dy).max(1e-6);
++                        d = d.min(sgn * (dx * (py - a[1]) - dy * (px - a[0])) / len);
++                    }
++                    let cov = (d + 0.5).clamp(0.0, 1.0);
++                    if cov > 0.0 {
++                        self.put(i, j, rgb, alpha * cov);
++                    }
++                }
++            }
++        }
++
++        /// A square image (straight-alpha RGBA, `s` pixels a side), clipped to a rounded square.
++        fn image(&mut self, rgba: &[u8], s: usize, x: f32, y: f32, r: f32, alpha: f32, clip: Clip) {
++            if alpha <= 0.0 || rgba.len() < s * s * 4 {
++                return;
++            }
++            let (x0, y0) = (x.round(), y.round());
++            let half = s as f32 / 2.0;
++            for j in 0..s {
++                for i in 0..s {
++                    let (px, py) = (x0 + i as f32 + 0.5, y0 + j as f32 + 0.5);
++                    if px < clip[0] || px >= clip[2] || py < clip[1] || py >= clip[3] || px < 0.0 || py < 0.0 {
++                        continue;
++                    }
++                    let cov = (0.5 - sd_rrect(px, py, x0 + half, y0 + half, half, half, r)).clamp(0.0, 1.0);
++                    if cov <= 0.0 {
++                        continue;
++                    }
++                    let k = (j * s + i) * 4;
++                    let a = rgba[k + 3] as f32 / 255.0;
++                    self.put(px as usize, py as usize, [rgba[k] as f32, rgba[k + 1] as f32, rgba[k + 2] as f32], alpha * cov * a);
++                }
++            }
++        }
++
++        /// Shaped text from egui's glyph atlas. `fade`: pixels over which the clip's left and
++        /// right edges fade the text out, so a scrolling line slides under them.
++        fn text(&mut self, t: &Text, g: &Galley, x: f32, y: f32, rgb: Rgb, alpha: f32, clip: Clip, fade: f32) {
++            if alpha <= 0.0 {
++                return;
++            }
++            for row in &g.rows {
++                for glyph in &row.row.glyphs {
++                    let uv = glyph.uv_rect;
++                    if uv.is_nothing() {
++                        continue;
++                    }
++                    let ox = x + row.pos.x + glyph.pos.x + uv.offset.x;
++                    let oy = y + row.pos.y + glyph.pos.y + uv.offset.y;
++                    for (dy, ty) in (uv.min[1]..uv.max[1]).enumerate() {
++                        for (dx, tx) in (uv.min[0]..uv.max[0]).enumerate() {
++                            let (px, py) = ((ox + dx as f32).round(), (oy + dy as f32).round());
++                            if px < clip[0] || px + 1.0 > clip[2] || py < clip[1] || py + 1.0 > clip[3] || px < 0.0 || py < 0.0 {
++                                continue;
++                            }
++                            let a = t.alpha.get(ty as usize * t.size[0] + tx as usize).copied().unwrap_or(0);
++                            if a == 0 {
++                                continue;
++                            }
++                            let k = if fade > 0.0 { ((px - clip[0]) / fade).min((clip[2] - px) / fade).clamp(0.0, 1.0) } else { 1.0 };
++                            self.put(px as usize, py as usize, rgb, alpha * k * a as f32 / 255.0);
++                        }
++                    }
++                }
++            }
++        }
++    }
++
++    /// Laid-out text, kept between frames, with the coverage of egui's glyph atlas.
++    struct Text {
++        fonts: Fonts,
++        map: HashMap<(String, u32, u8), Arc<Galley>>,
++        size: [usize; 2],
++        alpha: Vec<u8>,
++        dirty: bool,
++    }
++
++    impl Text {
++        fn new(defs: FontDefinitions) -> Self {
++            let options = egui::epaint::text::TextOptions { max_texture_side: 4096, ..Default::default() };
++            Self { fonts: Fonts::new(options, defs), map: HashMap::new(), size: [0, 0], alpha: Vec::new(), dirty: true }
++        }
++
++        /// `weight`: 0 regular, 1 semibold, 2 bold; `px` in pixels.
++        fn galley(&mut self, text: &str, px: f32, weight: u8) -> Arc<Galley> {
++            let key = (text.to_owned(), px.to_bits(), weight);
++            if let Some(g) = self.map.get(&key) {
++                return g.clone();
++            }
++            let font = match weight {
++                2 => theme::bold(px),
++                1 => theme::semibold(px),
++                _ => theme::regular(px),
++            };
++            let mut job = crate::bidi::job(text, font, Color32::WHITE);
++            job.wrap.max_width = f32::INFINITY;
++            job.wrap.max_rows = 1;
++            let g = self.fonts.with_pixels_per_point(1.0).layout_job(job);
++            if self.map.len() > 300 {
++                self.map.clear();
++            }
++            self.map.insert(key, g.clone());
++            self.dirty = true;
++            g
++        }
++
++        /// The atlas as it is now; call before drawing whatever was just laid out.
++        fn sync(&mut self) {
++            if self.dirty {
++                let img = self.fonts.image();
++                self.size = img.size;
++                self.alpha = img.pixels.iter().map(|p| p.a()).collect();
++                self.dirty = false;
++            }
++        }
++    }
++
++    fn lerp(a: f32, b: f32, t: f32) -> f32 {
++        a + (b - a) * t
++    }
++
++    fn smooth(x: f32, lo: f32, hi: f32) -> f32 {
++        let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
++        t * t * (3.0 - 2.0 * t)
++    }
++
++    fn approach(cur: f32, target: f32, dt: f32, rate: f32) -> f32 {
++        let next = cur + (target - cur) * (1.0 - (-rate * dt).exp());
++        if (next - target).abs() < 0.003 { target } else { next }
++    }
++
++    fn clock(secs: f32) -> String {
++        let s = secs.max(0.0) as u64;
++        format!("{}:{:02}", s / 60, s % 60)
++    }
++
++    /// Where the island is, in canvas pixels, for an expansion `e` and an arrival `a` (both 0..1).
++    struct Geo {
++        x: f32,
++        y: f32,
++        w: f32,
++        h: f32,
++        r: f32,
++        cx: f32,
++        ppp: f32,
++    }
++
++    fn geo(ppp: f32, e: f32, a: f32, canvas_w: f32) -> Geo {
++        let s = 0.55 + 0.45 * a;
++        let w = lerp(PILL.0, CARD.0, e) * s * ppp;
++        let h = lerp(PILL.1, CARD.1, e) * s * ppp;
++        let cx = canvas_w / 2.0;
++        let r = (lerp(PILL.1 / 2.0, 28.0, e) * s * ppp).min(h / 2.0);
++        Geo { x: cx - w / 2.0, y: (TOP + (a - 1.0) * 36.0) * ppp, w, h, r, cx, ppp }
++    }
++
++    /// The card's controls, in canvas pixels. They sit where the full-size card puts them.
++    struct Zones {
++        ox: f32,
++        oy: f32,
++        prev: (f32, f32),
++        play: (f32, f32),
++        next: (f32, f32),
++        btn_r: f32,
++        seek: (f32, f32, f32),
++        vol: (f32, f32, f32),
++    }
++
++    fn zones(g: &Geo) -> Zones {
++        let p = g.ppp;
++        let (ox, oy) = (g.cx - CARD.0 * 0.5 * p, g.y);
++        Zones {
++            ox,
++            oy,
++            prev: (ox + (CARD.0 - 108.0) * p, oy + 30.0 * p),
++            play: (ox + (CARD.0 - 68.0) * p, oy + 30.0 * p),
++            next: (ox + (CARD.0 - 28.0) * p, oy + 30.0 * p),
++            btn_r: 17.0 * p,
++            seek: (ox + 52.0 * p, ox + (CARD.0 - 52.0) * p, oy + 88.0 * p),
++            vol: (ox + 44.0 * p, ox + (CARD.0 - 18.0) * p, oy + 110.0 * p),
++        }
++    }
++
++    #[derive(Clone, Copy, PartialEq, Debug)]
++    enum Hit {
++        None,
++        Prev,
++        Play,
++        Next,
++        Seek,
++        Vol,
++        Body,
++    }
++
++    fn hit(g: &Geo, z: &Zones, mx: f32, my: f32, card: bool) -> Hit {
++        let near = |c: (f32, f32), r: f32| (mx - c.0).hypot(my - c.1) <= r;
++        let p = g.ppp;
++        if card {
++            if near(z.prev, z.btn_r) {
++                return Hit::Prev;
++            }
++            if near(z.play, z.btn_r) {
++                return Hit::Play;
++            }
++            if near(z.next, z.btn_r) {
++                return Hit::Next;
++            }
++            if mx >= z.seek.0 - 8.0 * p && mx <= z.seek.1 + 8.0 * p && (my - z.seek.2).abs() <= 10.0 * p {
++                return Hit::Seek;
++            }
++            if mx >= z.vol.0 - 8.0 * p && mx <= z.vol.1 + 8.0 * p && (my - z.vol.2).abs() <= 10.0 * p {
++                return Hit::Vol;
++            }
++        }
++        if mx >= g.x && mx <= g.x + g.w && my >= g.y && my <= g.y + g.h { Hit::Body } else { Hit::None }
++    }
++
++    #[derive(Clone, Copy, PartialEq, Debug)]
++    enum Drag {
++        None,
++        Button(Hit),
++        Seek,
++        Vol,
++        Body,
++    }
++
++    /// Everything that moves between frames.
++    struct Anim {
++        appear: f32,
++        expand: f32,
++        viz: f32,
++        lyric: f32,
++        hover_until: Instant,
++        peek_until: Instant,
++        last_playing: Option<Instant>,
++        was_want: bool,
++        track: String,
++        drag: Drag,
++        /// The seek or volume the person just chose, shown until the player catches up.
++        seek_hold: Option<(f32, Instant)>,
++        vol_hold: Option<(f32, Instant)>,
++        vol_sent: f32,
++    }
++
++    /// Scaled covers, kept until the song changes.
++    struct Covers {
++        track: String,
++        by_size: HashMap<usize, Vec<u8>>,
++    }
++
++    fn scaled(c: &Cover, s: usize) -> Vec<u8> {
++        match image::RgbaImage::from_raw(c.size, c.size, c.rgba.clone()) {
++            Some(img) => image::imageops::resize(&img, s as u32, s as u32, image::imageops::FilterType::Triangle).into_raw(),
++            None => Vec::new(),
++        }
++    }
++
++    fn busy() -> bool {
++        unsafe { SHQueryUserNotificationState().map(|s| s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE).unwrap_or(false) }
++    }
++
++    struct Screen {
++        x: i32,
++        y: i32,
++        w: i32,
++        ppp: f32,
++    }
++
++    fn primary_screen() -> Screen {
++        unsafe {
++            let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
++            let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
++            let (mut dx, mut dy) = (96u32, 96u32);
++            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
++            if GetMonitorInfoW(monitor, &mut info).as_bool() {
++                Screen { x: info.rcMonitor.left, y: info.rcMonitor.top, w: info.rcMonitor.right - info.rcMonitor.left, ppp: dx.max(96) as f32 / 96.0 }
++            } else {
++                Screen { x: 0, y: 0, w: 1920, ppp: dx.max(96) as f32 / 96.0 }
++            }
++        }
++    }
++
++    fn send(shared: &Shared, cmd: Cmd) {
++        lock(&shared.cmds).push(cmd);
++        (shared.wake)();
++    }
++
++    /// The lyric line at `pos_ms`, or empty when none is being sung.
++    fn lyric_line(lines: &[(i64, String)], pos_ms: i64) -> &str {
++        match lines.partition_point(|(t, _)| *t <= pos_ms) {
++            0 => "",
++            i => lines[i - 1].1.as_str(),
++        }
++    }
++
++    pub fn run(shared: Arc<Shared>, defs: FontDefinitions) {
++        let Some(hwnd) = create() else {
++            log::warn!("dynamic island: no window");
++            return;
++        };
++        let mut txt = Text::new(defs);
++        let mut screen = primary_screen();
++        let mut screen_at = Instant::now();
++        let mut surf: Option<Surface> = None;
++        let mut canvas = Canvas::new(1, 1);
++        let mut covers = Covers { track: String::new(), by_size: HashMap::new() };
++        let mut shown = false;
++        let mut topmost_at = Instant::now();
++        let start = Instant::now();
++        let mut last = start;
++        let mut blocked = false;
++        let mut blocked_at = start.checked_sub(Duration::from_secs(5)).unwrap_or(start);
++        let mut an = Anim {
++            appear: 0.0,
++            expand: 0.0,
++            viz: 0.0,
++            lyric: 0.0,
++            hover_until: start,
++            peek_until: start,
++            last_playing: None,
++            was_want: false,
++            track: String::new(),
++            drag: Drag::None,
++            seek_hold: None,
++            vol_hold: None,
++            vol_sent: -1.0,
++        };
++
++        while !shared.quit.load(Ordering::Relaxed) {
++            unsafe {
++                let mut msg = MSG::default();
++                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
++                    let _ = TranslateMessage(&msg);
++                    DispatchMessageW(&msg);
++                }
++            }
++            let now = Instant::now();
++            let dt = (now - last).as_secs_f32().min(0.1);
++            last = now;
++            let time = (now - start).as_secs_f32();
++            let st: State = lock(&shared.state).clone();
++
++            if now - blocked_at > Duration::from_millis(600) {
++                blocked = busy();
++                blocked_at = now;
++            }
++            if st.playing {
++                an.last_playing = Some(now);
++            }
++            let grace = an.last_playing.is_some_and(|t| now - t < PAUSE_GRACE);
++            let hovering = an.hover_until > now;
++            let want = st.show && !blocked && !st.track.is_empty() && (st.playing || grace || (hovering && an.appear > 0.5));
++            if want && !an.was_want {
++                an.peek_until = now + Duration::from_secs(3);
++            }
++            an.was_want = want;
++            if st.track != an.track {
++                if want {
++                    an.peek_until = now + Duration::from_secs(4);
++                }
++                an.track = st.track.clone();
++            }
++
++            if !want && an.appear <= 0.003 {
++                if shown {
++                    unsafe {
++                        let _ = ShowWindow(hwnd, SW_HIDE);
++                    }
++                    shown = false;
++                }
++                an.expand = 0.0;
++                an.appear = 0.0;
++                an.drag = Drag::None;
++                std::thread::sleep(Duration::from_millis(80));
++                continue;
++            }
++
++            // Where it is: the top centre of the primary screen, at its pixel density.
++            if surf.is_none() || now - screen_at > Duration::from_millis(700) {
++                screen = primary_screen();
++                screen_at = now;
++            }
++            let (cw, ch) = ((WIN_W * screen.ppp).round() as i32, (WIN_H * screen.ppp).round() as i32);
++            if surf.as_ref().is_none_or(|s| s.w != cw || s.h != ch) {
++                surf = Surface::new(cw, ch);
++                canvas = Canvas::new(cw as usize, ch as usize);
++                shown = false;
++            }
++            let Some(surface) = surf.as_ref() else {
++                std::thread::sleep(Duration::from_millis(200));
++                continue;
++            };
++            let (win_x, win_y) = (screen.x + (screen.w - cw) / 2, screen.y);
++            let ppp = screen.ppp;
++
++            // The pointer and the button, against where the island was drawn last.
++            let g0 = geo(ppp, an.expand, an.appear, cw as f32);
++            let z0 = zones(&g0);
++            let mut cursor = POINT::default();
++            let have = unsafe { GetCursorPos(&mut cursor).is_ok() };
++            let (mx, my) = (cursor.x as f32 - win_x as f32, cursor.y as f32 - win_y as f32);
++            let over = have && an.appear > 0.6 && mx >= g0.x - 8.0 * ppp && mx <= g0.x + g0.w + 8.0 * ppp && my >= g0.y - 8.0 * ppp && my <= g0.y + g0.h + 8.0 * ppp;
++            if over {
++                an.hover_until = now + Duration::from_millis(800);
++            }
++            let card = an.expand > 0.55;
++            let pos_secs = match an.seek_hold {
++                Some((s, until)) if until > now => s,
++                _ => {
++                    let extra = if st.playing { st.sampled.elapsed().as_millis() as u64 } else { 0 };
++                    ((st.pos_ms + extra).min(st.dur_ms.max(st.pos_ms)) as f32) / 1000.0
++                }
++            };
++            let dur_secs = st.dur_ms as f32 / 1000.0;
++            let frac_of = |x: f32, a: f32, b: f32| ((x - a) / (b - a).max(1.0)).clamp(0.0, 1.0);
++
++            if PRESSED.swap(false, Ordering::Relaxed) && an.appear > 0.6 {
++                an.drag = match hit(&g0, &z0, mx, my, card) {
++                    Hit::Seek if dur_secs > 0.0 => Drag::Seek,
++                    Hit::Vol => Drag::Vol,
++                    Hit::None => Drag::None,
++                    Hit::Seek => Drag::Body,
++                    h @ (Hit::Prev | Hit::Play | Hit::Next) => Drag::Button(h),
++                    Hit::Body => Drag::Body,
++                };
++            }
++            let down = DOWN.load(Ordering::Relaxed);
++            match an.drag {
++                Drag::Seek if down => an.seek_hold = Some((frac_of(mx, z0.seek.0, z0.seek.1) * dur_secs, now + Duration::from_secs(2))),
++                Drag::Vol if down => {
++                    let v = frac_of(mx, z0.vol.0, z0.vol.1);
++                    an.vol_hold = Some((v, now + Duration::from_secs(2)));
++                    if (v - an.vol_sent).abs() >= 0.01 {
++                        an.vol_sent = v;
++                        send(&shared, Cmd::Volume(v));
++                    }
++                }
++                _ => {}
++            }
++            if RELEASED.swap(false, Ordering::Relaxed) {
++                let at = hit(&g0, &z0, mx, my, card);
++                match an.drag {
++                    Drag::Seek => {
++                        let s = frac_of(mx, z0.seek.0, z0.seek.1) * dur_secs;
++                        an.seek_hold = Some((s, now + Duration::from_millis(1500)));
++                        send(&shared, Cmd::Seek(s));
++                    }
++                    Drag::Vol => {
++                        let v = frac_of(mx, z0.vol.0, z0.vol.1);
++                        an.vol_hold = Some((v, now + Duration::from_millis(1500)));
++                        an.vol_sent = -1.0;
++                        send(&shared, Cmd::Volume(v));
++                    }
++                    Drag::Button(h) if h == at => send(
++                        &shared,
++                        match h {
++                            Hit::Prev => Cmd::Prev,
++                            Hit::Next => Cmd::Next,
++                            _ => Cmd::Toggle,
++                        },
++                    ),
++                    Drag::Body if at == Hit::Body => send(&shared, Cmd::Open),
++                    _ => {}
++                }
++                an.drag = Drag::None;
++            } else if !down && an.drag != Drag::None {
++                an.drag = Drag::None;
++            }
++
++            // What moves: arrival, growth, the bars, and which of the pill's two faces shows.
++            let line = st.lyrics.as_ref().map(|l| lyric_line(l, (pos_secs * 1000.0) as i64).to_owned()).unwrap_or_default();
++            let target_expand = if hovering || an.drag != Drag::None || an.peek_until > now { 1.0 } else { 0.0 };
++            an.expand = approach(an.expand, target_expand, dt, 11.0);
++            an.appear = approach(an.appear, if want { 1.0 } else { 0.0 }, dt, 10.0);
++            an.viz = approach(an.viz, if st.playing { 1.0 } else { 0.0 }, dt, 6.0);
++            an.lyric = approach(an.lyric, if line.is_empty() { 0.0 } else { 1.0 }, dt, 10.0);
++
++            // The cover, scaled to the sizes drawn.
++            if covers.track != st.cover_track {
++                covers.track = st.cover_track.clone();
++                covers.by_size.clear();
++            }
++            let cover = st.cover.clone().filter(|_| st.cover_track == st.track);
++
++            // Draw.
++            let g = geo(ppp, an.expand, an.appear, cw as f32);
++            let z = zones(&g);
++            let p = ppp;
++            let ap = an.appear * an.appear;
++            let accent: Rgb = [st.accent[0] as f32, st.accent[1] as f32, st.accent[2] as f32];
++            let white: Rgb = [255.0, 255.0, 255.0];
++            let full: Clip = [0.0, 0.0, cw as f32, ch as f32];
++            let body: Clip = [g.x, g.y, g.x + g.w, g.y + g.h];
++            canvas.clear();
++            // A soft shadow, then the black body with a faint rim.
++            for (grow, a) in [(9.0, 0.10), (5.0, 0.14), (2.0, 0.18)] {
++                canvas.rrect(g.x - grow * p, g.y - grow * p + 4.0 * p, g.w + 2.0 * grow * p, g.h + 2.0 * grow * p, g.r + grow * p, [0.0; 3], a * an.appear, full);
++            }
++            canvas.rrect(g.x, g.y, g.w, g.h, g.r, white, 0.13 * an.appear, full);
++            canvas.rrect(g.x + p, g.y + p, g.w - 2.0 * p, g.h - 2.0 * p, (g.r - p).max(0.0), [0.0; 3], an.appear.min(1.0), full);
++
++            let pill_a = ap * (1.0 - smooth(an.expand, 0.0, 0.35));
++            let card_a = ap * smooth(an.expand, 0.55, 1.0);
++            let hot = |h: Hit| if hit(&g, &z, mx, my, true) == h { 1.0 } else { 0.72 };
++
++            // Lay out and draw the pill and the card in one pass, then read the atlas once.
++            let pill_ox = g.cx - PILL.0 * 0.5 * p;
++            let pill_cy = g.y + PILL.1 * 0.5 * p;
++            let title_line = if st.artist.is_empty() { st.title.clone() } else { format!("{} - {}", st.title, st.artist) };
++            let lyric_g = (pill_a > 0.01 && an.lyric > 0.01).then(|| txt.galley(&line, 13.5 * p, 1));
++            let title_g = (pill_a > 0.01 && an.lyric < 0.99).then(|| txt.galley(&title_line, 13.0 * p, 1));
++            let card_title = (card_a > 0.01).then(|| txt.galley(&st.title, 15.0 * p, 1));
++            let card_artist = (card_a > 0.01).then(|| txt.galley(&st.artist, 12.5 * p, 0));
++            let (t_now, t_end) = (clock(pos_secs), clock(dur_secs));
++            let time_gs = (card_a > 0.01).then(|| (txt.galley(&t_now, 11.0 * p, 0), txt.galley(&t_end, 11.0 * p, 0)));
++            txt.sync();
++
++            // A line that is wider than its room scrolls after a beat, and slides under faded edges.
++            let marquee = |cv: &mut Canvas, txt: &Text, gal: &Galley, x: f32, cy: f32, room: f32, rgb: Rgb, alpha: f32, y0: f32, y1: f32| {
++                let clip: Clip = [x, y0, x + room, y1];
++                let y = cy - gal.size().y / 2.0;
++                if gal.size().x <= room {
++                    cv.text(txt, gal, x, y, rgb, alpha, clip, 0.0);
++                    return;
++                }
++                let gap = 36.0 * p;
++                let span = gal.size().x + gap;
++                let speed = 34.0 * p;
++                let lap = span / speed + 1.6;
++                let phase = time % lap;
++                let off = if phase < 1.6 { 0.0 } else { (phase - 1.6) * speed };
++                let fade = (14.0 * p).min(room / 4.0);
++                cv.text(txt, gal, x - off, y, rgb, alpha, clip, if off > 0.0 { fade } else { 0.0 });
++                if off > 0.0 {
++                    cv.text(txt, gal, x - off + span, y, rgb, alpha, clip, fade);
++                }
++            };
++
++            if pill_a > 0.01 {
++                let room_x = pill_ox + 36.0 * p;
++                let room = (PILL.0 - 36.0 - 14.0) * p;
++                // With timed lyrics sung now: the cover and the line.
++                let lm = an.lyric;
++                if let Some(c) = &cover {
++                    let s = (20.0 * p).round() as usize;
++                    let px = covers.by_size.entry(s).or_insert_with(|| scaled(c, s));
++                    canvas.image(px, s, pill_ox + 9.0 * p, pill_cy - 10.0 * p, 10.0 * p, pill_a * lm, body);
++                } else {
++                    canvas.rrect(pill_ox + 9.0 * p, pill_cy - 10.0 * p, 20.0 * p, 20.0 * p, 10.0 * p, white, 0.10 * pill_a * lm, body);
++                }
++                if let Some(gal) = &lyric_g {
++                    marquee(&mut canvas, &txt, gal, room_x, pill_cy, room, white, pill_a * lm, g.y, g.y + PILL.1 * p);
++                }
++                // Otherwise: the bars and the title and artist.
++                let tm = 1.0 - lm;
++                for i in 0..4 {
++                    let speed = [5.1f32, 6.7, 4.3, 7.9][i];
++                    let wave = 0.5 + 0.5 * (time * speed + i as f32 * 1.7).sin();
++                    let h = (0.2 + 0.8 * an.viz * wave) * 15.0 * p;
++                    let x = pill_ox + (12.0 + i as f32 * 5.5) * p;
++                    canvas.rrect(x, pill_cy - h / 2.0, 3.0 * p, h, 1.5 * p, accent, pill_a * tm, body);
++                }
++                if let Some(gal) = &title_g {
++                    marquee(&mut canvas, &txt, gal, room_x, pill_cy, room, white, pill_a * tm, g.y, g.y + PILL.1 * p);
++                }
++            }
++
++            if card_a > 0.01 {
++                let (ox, oy) = (z.ox, z.oy);
++                let cs = (64.0 * p).round() as usize;
++                if let Some(c) = &cover {
++                    let px = covers.by_size.entry(cs).or_insert_with(|| scaled(c, cs));
++                    canvas.image(px, cs, ox + 14.0 * p, oy + 14.0 * p, 12.0 * p, card_a, body);
++                } else {
++                    canvas.rrect(ox + 14.0 * p, oy + 14.0 * p, 64.0 * p, 64.0 * p, 12.0 * p, white, 0.10 * card_a, body);
++                }
++                let room_x = ox + 90.0 * p;
++                let room = (CARD.0 - 90.0 - 124.0) * p;
++                if let Some(gal) = &card_title {
++                    marquee(&mut canvas, &txt, gal, room_x, oy + 26.0 * p, room, white, card_a, oy + 8.0 * p, oy + 80.0 * p);
++                }
++                if let Some(gal) = &card_artist {
++                    marquee(&mut canvas, &txt, gal, room_x, oy + 47.0 * p, room, [165.0; 3], card_a, oy + 8.0 * p, oy + 80.0 * p);
++                }
++                // Transport.
++                let tri = |cv: &mut Canvas, cx: f32, cy: f32, s: f32, dir: f32, a: f32| {
++                    cv.poly(&[[cx - dir * s * 0.45, cy - s * 0.62], [cx - dir * s * 0.45, cy + s * 0.62], [cx + dir * s * 0.7, cy]], white, a, body);
++                };
++                let sk = 8.5 * p;
++                let a = card_a * hot(Hit::Prev);
++                tri(&mut canvas, z.prev.0 + sk * 0.2, z.prev.1, sk, -1.0, a);
++                canvas.rrect(z.prev.0 - sk * 0.95, z.prev.1 - sk * 0.62, sk * 0.2, sk * 1.24, sk * 0.08, white, a, body);
++                let a = card_a * hot(Hit::Next);
++                tri(&mut canvas, z.next.0 - sk * 0.2, z.next.1, sk, 1.0, a);
++                canvas.rrect(z.next.0 + sk * 0.75, z.next.1 - sk * 0.62, sk * 0.2, sk * 1.24, sk * 0.08, white, a, body);
++                let a = card_a * hot(Hit::Play).max(0.85);
++                let ps = 11.0 * p;
++                if st.playing {
++                    for dx in [-0.5f32, 0.5] {
++                        canvas.rrect(z.play.0 + dx * ps * 0.95 - ps * 0.17, z.play.1 - ps * 0.7, ps * 0.34, ps * 1.4, ps * 0.1, white, a, body);
++                    }
++                } else {
++                    canvas.poly(&[[z.play.0 - ps * 0.5, z.play.1 - ps * 0.72], [z.play.0 - ps * 0.5, z.play.1 + ps * 0.72], [z.play.0 + ps * 0.8, z.play.1]], white, a, body);
++                }
++                // Progress.
++                let grown = if an.drag == Drag::Seek || hit(&g, &z, mx, my, true) == Hit::Seek { 6.0 } else { 4.0 } * p;
++                let frac = if dur_secs > 0.0 { (pos_secs / dur_secs).clamp(0.0, 1.0) } else { 0.0 };
++                canvas.rrect(z.seek.0, z.seek.2 - grown / 2.0, z.seek.1 - z.seek.0, grown, grown / 2.0, white, 0.16 * card_a, body);
++                canvas.rrect(z.seek.0, z.seek.2 - grown / 2.0, (z.seek.1 - z.seek.0) * frac, grown, grown / 2.0, accent, card_a, body);
++                if let Some((l, r)) = &time_gs {
++                    canvas.text(&txt, l, ox + 14.0 * p, z.seek.2 - l.size().y / 2.0, [150.0; 3], card_a, body, 0.0);
++                    canvas.text(&txt, r, ox + (CARD.0 - 14.0) * p - r.size().x, z.seek.2 - r.size().y / 2.0, [150.0; 3], card_a, body, 0.0);
++                }
++                // Volume.
++                let vol = match an.vol_hold {
++                    Some((v, until)) if until > now => v,
++                    _ => st.volume,
++                }
++                .clamp(0.0, 1.0);
++                let vg = if an.drag == Drag::Vol || hit(&g, &z, mx, my, true) == Hit::Vol { 6.0 } else { 4.0 } * p;
++                let (sx, sy) = (ox + 18.0 * p, z.vol.2);
++                canvas.rrect(sx - 7.0 * p, sy - 2.5 * p, 3.5 * p, 5.0 * p, 0.6 * p, [150.0; 3], card_a, body);
++                canvas.poly(&[[sx - 3.5 * p, sy - 2.5 * p], [sx + 1.0 * p, sy - 6.0 * p], [sx + 1.0 * p, sy + 6.0 * p], [sx - 3.5 * p, sy + 2.5 * p]], [150.0; 3], card_a, body);
++                canvas.rrect(z.vol.0, sy - vg / 2.0, z.vol.1 - z.vol.0, vg, vg / 2.0, white, 0.16 * card_a, body);
++                canvas.rrect(z.vol.0, sy - vg / 2.0, (z.vol.1 - z.vol.0) * vol, vg, vg / 2.0, [200.0; 3], card_a, body);
++            }
++
++            surface.present(hwnd, &canvas, win_x, win_y);
++            unsafe {
++                if !shown {
++                    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), win_x, win_y, cw, ch, SWP_NOACTIVATE | SWP_SHOWWINDOW);
++                    shown = true;
++                    topmost_at = now;
++                } else if now - topmost_at > Duration::from_secs(2) {
++                    // Another always-on-top window may have gone over it since.
++                    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
++                    topmost_at = now;
++                }
++            }
++
++            let moving = (an.expand - target_expand).abs() > 0.002 || an.appear > 0.0 && an.appear < 1.0 || an.drag != Drag::None;
++            std::thread::sleep(Duration::from_millis(if moving || hovering { 12 } else if an.viz > 0.01 || line.len() > 18 || title_line.len() > 20 { 24 } else { 80 }));
++        }
++
++        unsafe {
++            let _ = DestroyWindow(hwnd);
++        }
++    }
++}
 diff --git a/src/localpl.rs b/src/localpl.rs
 new file mode 100644
 index 0000000..5a56854
@@ -7587,10 +8644,10 @@ index c100c60..b75dc27 100644
          }
      }
 diff --git a/src/main.rs b/src/main.rs
-index 0cb1812..01ae921 100644
+index 0cb1812..0f1233f 100644
 --- a/src/main.rs
 +++ b/src/main.rs
-@@ -14,8 +14,10 @@ mod bitperfect;
+@@ -14,18 +14,22 @@ mod bitperfect;
  #[cfg(target_os = "linux")]
  mod child_process;
  mod backend;
@@ -7601,7 +8658,11 @@ index 0cb1812..01ae921 100644
  mod deeplink;
  mod discord;
  mod dash;
-@@ -26,6 +28,7 @@ mod jam;
+ mod downloads;
+ mod hires;
+ mod images;
++mod island;
+ mod jam;
  mod innertube;
  mod jsc;
  mod lastfm;
@@ -7609,7 +8670,7 @@ index 0cb1812..01ae921 100644
  mod login;
  mod lyrics;
  mod media;
-@@ -37,6 +40,7 @@ mod remux;
+@@ -37,6 +41,7 @@ mod remux;
  mod shader;
  mod sponsorblock;
  mod stream;
@@ -7617,7 +8678,7 @@ index 0cb1812..01ae921 100644
  mod theme;
  mod transfer;
  mod translate;
-@@ -114,8 +118,8 @@ fn main() -> eframe::Result {
+@@ -114,8 +119,8 @@ fn main() -> eframe::Result {
      // taskbar, so automated test runs don't pop up over whatever the user is doing.
      let background = std::env::var_os("YTM_BACKGROUND").is_some();
      let mut viewport = egui::ViewportBuilder::default()
@@ -7628,7 +8689,7 @@ index 0cb1812..01ae921 100644
          .with_inner_size(DEFAULT_SIZE)
          .with_min_inner_size(MIN_SIZE)
          // Windows: the app draws its own title bar (see `ui::titlebar`).
-@@ -267,7 +271,7 @@ fn main() -> eframe::Result {
+@@ -267,7 +272,7 @@ fn main() -> eframe::Result {
      let run = tray::wayland::run(options, create_app);
      #[cfg(not(target_os = "linux"))]
      let run = eframe::run_native(
@@ -7637,7 +8698,7 @@ index 0cb1812..01ae921 100644
          options,
          Box::new(|cc| Ok(Box::new(create_app(cc)?))),
      );
-@@ -344,9 +348,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
+@@ -344,9 +349,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
      }
  }
  
@@ -7688,7 +8749,7 @@ index 0cb1812..01ae921 100644
      let mut builder = env_logger::Builder::from_env(
          // A test build can be made more talkative: YTM_DEFAULT_LOG=warn,bitchord=debug cargo build.
          env_logger::Env::default().default_filter_or(option_env!("YTM_DEFAULT_LOG").unwrap_or("warn,bitchord=info")),
-@@ -356,16 +399,44 @@ fn init_logging() {
+@@ -356,16 +400,44 @@ fn init_logging() {
          if let Ok(file) = std::fs::File::create(path) {
              builder.target(env_logger::Target::Pipe(Box::new(file)));
          }
@@ -7741,7 +8802,7 @@ index 0cb1812..01ae921 100644
  }
  
  /// Settings, caches and the sign-in: `data` beside the portable build's exe, else the
-@@ -377,5 +448,54 @@ fn data_dir() -> std::path::PathBuf {
+@@ -377,5 +449,54 @@ fn data_dir() -> std::path::PathBuf {
      if let Some(dir) = update::portable_dir() {
          return dir.join("data");
      }
@@ -8695,6 +9756,148 @@ index 420d560..610a67f 100644
              ui.add(egui::Label::new(egui::RichText::new(body).font(theme::regular(14.0)).color(theme::text_dim())).wrap());
              ui.add_space(22.0);
              ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+diff --git a/src/ui/dynamic_island.rs b/src/ui/dynamic_island.rs
+new file mode 100644
+index 0000000..1d438bd
+--- /dev/null
++++ b/src/ui/dynamic_island.rs
+@@ -0,0 +1,136 @@
++//! Feeding the dynamic island (island.rs) with the player's state and doing what it asks.
++//!
++//! It is shown only while the main window is minimized or in the tray: the mini player is the
++//! main window made small, so it never counts, and neither does a window that is merely behind
++//! another. Everything else about when it appears or fades is the island's own business.
++
++use std::hash::{Hash, Hasher};
++use std::sync::Arc;
++use std::time::{Duration, Instant};
++
++use crate::island::{Cmd, Cover, Island};
++
++use super::App;
++
++/// The cover, cropped to a square and scaled to what the island draws from.
++fn decode_cover(bytes: &[u8]) -> Option<Cover> {
++    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
++    let (w, h) = img.dimensions();
++    let side = w.min(h);
++    if side == 0 {
++        return None;
++    }
++    let square = image::imageops::crop_imm(&img, (w - side) / 2, (h - side) / 2, side, side).to_image();
++    let size = 192;
++    let out = image::imageops::resize(&square, size, size, image::imageops::FilterType::Triangle);
++    Some(Cover { size, rgba: out.into_raw() })
++}
++
++impl App {
++    pub(super) fn island_tick(&mut self, ctx: &egui::Context) {
++        if !cfg!(windows) {
++            return;
++        }
++        let want = self.dynamic_island && self.window.hidden() && !self.window.exiting() && self.shown().is_some();
++        if self.island.is_none() {
++            if !want {
++                return;
++            }
++            // Started the first time it is wanted, so a session that never minimizes pays nothing.
++            let fonts = ctx.fonts(|f| f.definitions().clone());
++            let wake = ctx.clone();
++            self.island = Some(Island::new(fonts, move || wake.request_repaint()));
++        }
++
++        // What the island asked for.
++        let cmds = self.island.as_ref().map(Island::take).unwrap_or_default();
++        for cmd in cmds {
++            match cmd {
++                Cmd::Toggle => self.toggle(),
++                Cmd::Next => self.next(),
++                Cmd::Prev => self.prev(),
++                Cmd::Seek(secs) => self.seek_to(Duration::from_secs_f32(secs.max(0.0))),
++                Cmd::Volume(v) => self.audio.set_volume(v.clamp(0.0, 1.0)),
++                Cmd::Open => {
++                    crate::deeplink::request_show();
++                    ctx.request_repaint();
++                }
++            }
++        }
++
++        let Some(track) = self.shown().cloned().filter(|_| want) else {
++            if let Some(island) = &self.island {
++                island.set(|s| s.show = false);
++            }
++            return;
++        };
++
++        // The cover, once per song.
++        if self.island_cover_for.as_deref() != Some(track.id.as_str()) {
++            self.island_cover_for = Some(track.id.clone());
++            if let (Some(url), Some(island)) = (crate::backend::art_url(&track), &self.island) {
++                let (link, b, id) = (island.link(), self.backend.clone(), track.id.clone());
++                self.backend.spawn(async move {
++                    let got = async {
++                        let bytes = b.http().get(&url).send().await?.error_for_status()?.bytes().await?;
++                        anyhow::Ok(bytes)
++                    }
++                    .await;
++                    match got {
++                        Ok(bytes) => {
++                            if let Some(cover) = decode_cover(&bytes) {
++                                link.set(|s| {
++                                    s.cover = Some(Arc::new(cover));
++                                    s.cover_track = id;
++                                });
++                            }
++                        }
++                        Err(e) => log::debug!("island cover: {e:#}"),
++                    }
++                });
++            }
++        }
++
++        // Timed lyrics, handed over again only when they change.
++        let synced = self.lyric_choice().filter(|l| matches!(l.sync, crate::lyrics::Sync::Line | crate::lyrics::Sync::Word));
++        let key = {
++            let mut h = std::collections::hash_map::DefaultHasher::new();
++            track.id.hash(&mut h);
++            match synced {
++                Some(l) => {
++                    l.provider.key().hash(&mut h);
++                    l.lines.len().hash(&mut h);
++                }
++                None => 0u8.hash(&mut h),
++            }
++            h.finish()
++        };
++        let Some(island) = &self.island else { return };
++        let lines = island.get(|s| s.lyrics_key != key).then(|| {
++            synced.map(|l| Arc::new(l.lines.iter().map(|x| (x.start as i64, if x.instrumental { String::new() } else { x.text.trim().to_owned() })).collect::<Vec<_>>()))
++        });
++
++        let playing = self.playing();
++        let pos_ms = self.audio.status.position_smooth().as_millis() as u64;
++        let dur_ms = self.audio.status.duration().map(|d| d.as_millis() as u64).or(track.duration.map(|d| d as u64 * 1000)).unwrap_or(0);
++        let volume = self.audio.volume();
++        let accent = self.accent;
++        let (title, artist) = (track.title.clone(), track.artist_line());
++        island.set(|s| {
++            s.show = true;
++            s.track = track.id.clone();
++            s.title = title;
++            s.artist = artist;
++            s.playing = playing;
++            s.pos_ms = pos_ms;
++            s.dur_ms = dur_ms;
++            s.sampled = Instant::now();
++            s.volume = volume;
++            s.accent = [accent.r(), accent.g(), accent.b()];
++            if let Some(lines) = lines {
++                s.lyrics = lines;
++                s.lyrics_key = key;
++            }
++        });
++    }
++}
 diff --git a/src/ui/fx.rs b/src/ui/fx.rs
 new file mode 100644
 index 0000000..d9787e6
@@ -10675,13 +11878,14 @@ index 249fb6f..adb0eef 100644
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9..b5aeb32 100644
+index 252e6b9..85fac45 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
-@@ -9,7 +9,12 @@ mod backdrop;
+@@ -9,7 +9,13 @@ mod backdrop;
  mod collections;
  mod dev;
  mod dialogs;
++mod dynamic_island;
 +mod fx;
  mod glyphs;
 +mod help;
@@ -10691,7 +11895,7 @@ index 252e6b9..b5aeb32 100644
  mod integrations;
  mod jam;
  mod karaoke;
-@@ -25,6 +30,8 @@ mod playback;
+@@ -25,6 +31,8 @@ mod playback;
  mod queue;
  mod responses;
  mod shell;
@@ -10700,7 +11904,7 @@ index 252e6b9..b5aeb32 100644
  mod titlebar;
  pub use titlebar::{custom as custom_titlebar, set_hwnd as set_titlebar_hwnd};
  mod transfer;
-@@ -63,6 +70,8 @@ pub enum Page {
+@@ -63,6 +71,8 @@ pub enum Page {
      Library(LibTab),
      Search(String),
      Downloads,
@@ -10709,7 +11913,7 @@ index 252e6b9..b5aeb32 100644
      Album(String),
      Playlist(String),
      Artist(String),
-@@ -73,6 +82,8 @@ pub enum Page {
+@@ -73,6 +83,8 @@ pub enum Page {
      Settings,
      /// Transfer from Spotify.
      Transfer,
@@ -10718,7 +11922,7 @@ index 252e6b9..b5aeb32 100644
  }
  
  #[derive(Clone, Copy, PartialEq, Hash, Debug)]
-@@ -236,6 +247,13 @@ pub enum Action {
+@@ -236,6 +248,13 @@ pub enum Action {
      UpgradeQuality,
      /// A song chosen on the search page as the Spotify transfer's match.
      TransferPick(Track),
@@ -10732,7 +11936,7 @@ index 252e6b9..b5aeb32 100644
  }
  
  fn removal_items(c: &crate::backend::Collection, rows: impl IntoIterator<Item = usize>) -> Vec<(String, String)> {
-@@ -755,6 +773,8 @@ pub struct App {
+@@ -755,6 +774,8 @@ pub struct App {
      /// device has played since. When the cross-device queue was last asked for (`now`).
      listened_at: u64,
      queue_checked: Option<f64>,
@@ -10741,7 +11945,7 @@ index 252e6b9..b5aeb32 100644
      was_focused: bool,
      /// Album / playlist / artist the queue was started from, so its card shows pause.
      queue_source: Option<Target>,
-@@ -871,6 +891,11 @@ pub struct App {
+@@ -871,6 +892,11 @@ pub struct App {
      output_devices: Vec<crate::audio::OutputDevice>,
      radio_pending: bool,
      seek_drag: Option<f32>,
@@ -10753,7 +11957,7 @@ index 252e6b9..b5aeb32 100644
  
      // visuals
      art_key: Option<String>,
-@@ -942,7 +967,82 @@ pub struct App {
+@@ -942,7 +968,88 @@ pub struct App {
      /// Light or dark pages (the ytm-rs theme's; see `light_pages`).
      appearance: theme::Appearance,
      anim_bg: bool,
@@ -10781,6 +11985,12 @@ index 252e6b9..b5aeb32 100644
 +    clock_24h: bool,
 +    /// Clock mode drifts the clock a few points every minute against OLED burn-in. Off by default.
 +    clock_burn_in: bool,
++    /// While Seven is minimized or in the tray, a pill at the top of the screen shows what
++    /// plays (Windows only; see island.rs). On by default.
++    dynamic_island: bool,
++    island: Option<crate::island::Island>,
++    /// The song whose cover the island has asked for.
++    island_cover_for: Option<String>,
 +    /// Fix flicker: keeps the maximized window one pixel taller than the screen, which stops the
 +    /// flash on the Win key / Alt+Tab / media keys but costs frame rate on some PCs. Off by default.
 +    fix_flicker: bool,
@@ -10836,7 +12046,7 @@ index 252e6b9..b5aeb32 100644
      reactive_bg: bool,
      /// Power saver: the shader blurs behind pages and the player stand down for a flat
      /// ambient tint, which costs an integrated GPU almost nothing.
-@@ -1014,6 +1114,10 @@ pub struct App {
+@@ -1014,6 +1121,10 @@ pub struct App {
  
      // now playing
      np_open: bool,
@@ -10847,7 +12057,7 @@ index 252e6b9..b5aeb32 100644
      np_tab: NpTab,
      queue_open: bool,
      /// The lyrics drawer beside the page: the words without leaving what you were
-@@ -1026,6 +1130,8 @@ pub struct App {
+@@ -1026,6 +1137,8 @@ pub struct App {
      /// The music-video player: the song's music video, full screen, with the words beside it.
      video_on: bool,
      video: Video,
@@ -10856,7 +12066,7 @@ index 252e6b9..b5aeb32 100644
      /// Spotify's Canvas setting, and the clip it found for the song playing.
      show_canvas: bool,
      /// The two lines already sung stay above the one being sung (am-lyrics' own sheet).
-@@ -1068,9 +1174,18 @@ pub struct App {
+@@ -1068,9 +1181,18 @@ pub struct App {
      updater: Option<crate::update::Updater>,
      /// When the last automatic update check ran (app time, s).
      update_checked: Option<f64>,
@@ -10876,7 +12086,7 @@ index 252e6b9..b5aeb32 100644
      /// Version whose "Updated to" card is showing, on the first launch after an update.
      whats_new: Option<String>,
      /// The user picked "Restart to update": install on exit, then relaunch.
-@@ -1113,6 +1228,9 @@ pub struct App {
+@@ -1113,6 +1235,9 @@ pub struct App {
      playlists_open: bool,
      /// The sidebar playlists' order (by id), and the ones hidden from it.
      playlist_order: Vec<String>,
@@ -10886,7 +12096,7 @@ index 252e6b9..b5aeb32 100644
      hidden_playlists: HashSet<String>,
      /// Artists starred from their page's hero.
      fav_artists: HashSet<String>,
-@@ -1181,7 +1299,7 @@ impl App {
+@@ -1181,7 +1306,7 @@ impl App {
      ) -> Self {
          let get = |k: &str| storage.and_then(|s| s.get_string(k));
          // Dev hook: YTM_FONT=<font name> tries a font without saving it.
@@ -10895,7 +12105,7 @@ index 252e6b9..b5aeb32 100644
          let app_icon = crate::appicon::load(backend.data_dir());
          let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
          // Isolated dev profiles must not rewrite the user's Start menu shortcut.
-@@ -1189,6 +1307,7 @@ impl App {
+@@ -1189,6 +1314,7 @@ impl App {
              crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
          }
          crate::downloads::init(backend.data_dir(), &get("download_dir").unwrap_or_default());
@@ -10903,7 +12113,7 @@ index 252e6b9..b5aeb32 100644
          crate::lastfm::init(backend.data_dir());
          let logged_in = backend.is_logged_in();
          // Before any request: a song started at launch (dev hooks) must see this setting.
-@@ -1235,6 +1354,7 @@ impl App {
+@@ -1235,6 +1361,7 @@ impl App {
              resume_counts: false,
              listened_at: 0,
              queue_checked: None,
@@ -10911,7 +12121,7 @@ index 252e6b9..b5aeb32 100644
              was_focused: false,
              queue_source: None,
              play_pending: None,
-@@ -1322,6 +1442,7 @@ impl App {
+@@ -1322,6 +1449,7 @@ impl App {
              library_open: true,
              playlists_open: true,
              playlist_order: get("playlist_order").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
@@ -10919,7 +12129,7 @@ index 252e6b9..b5aeb32 100644
              hidden_playlists: get("hidden_playlists").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
              fav_artists: get("fav_artists").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
              coll_search: None,
-@@ -1334,8 +1455,12 @@ impl App {
+@@ -1334,8 +1462,12 @@ impl App {
              jam_device: String::new(),
              jam_open: false,
              update_checked: None,
@@ -10933,7 +12143,7 @@ index 252e6b9..b5aeb32 100644
              // First launch of a newer version than last time: show what changed.
              // YTM_WHATS_NEW=1 shows the card for this version regardless.
              whats_new: {
-@@ -1356,6 +1481,7 @@ impl App {
+@@ -1356,6 +1488,7 @@ impl App {
              media_cover: Default::default(),
              radio_pending: false,
              seek_drag: None,
@@ -10941,7 +12151,7 @@ index 252e6b9..b5aeb32 100644
              art_key: None,
              frost_art: None,
              page_art: None,
-@@ -1387,15 +1513,60 @@ impl App {
+@@ -1387,15 +1520,63 @@ impl App {
              disable_direct_stream,
              background_art: None,
              art_changed: -10.0,
@@ -10970,6 +12180,9 @@ index 252e6b9..b5aeb32 100644
 +            old_player: get("old_player").is_some_and(|v| v == "1"),
 +            clock_24h: get("clock_24h").is_none_or(|v| v == "1"),
 +            clock_burn_in: get("clock_burn_in").is_some_and(|v| v == "1"),
++            dynamic_island: get("dynamic_island").is_none_or(|v| v == "1"),
++            island: None,
++            island_cover_for: None,
 +            fix_flicker: get("fix_flicker").is_some_and(|v| v == "1"),
 +            sync_win_volume: get("sync_win_volume").is_some_and(|v| v == "1"),
 +            sysvol_seen: None,
@@ -11004,7 +12217,7 @@ index 252e6b9..b5aeb32 100644
              animated_artwork: get("animated_artwork").is_some_and(|v| v == "1"),
              show_best_part: get("show_best_part").is_none_or(|v| v == "1"),
              show_volume: get("show_volume").is_none_or(|v| v == "1"),
-@@ -1431,6 +1602,8 @@ impl App {
+@@ -1431,6 +1612,8 @@ impl App {
              wheel_pending: egui::Vec2::ZERO,
              wheel_mods: egui::Modifiers::NONE,
              np_open: false,
@@ -11013,7 +12226,7 @@ index 252e6b9..b5aeb32 100644
              np_tab: if get("np_art").is_some_and(|v| v == "1") { NpTab::Art } else { NpTab::Lyrics },
              queue_open: false,
              lyrics_open: false,
-@@ -1438,6 +1611,7 @@ impl App {
+@@ -1438,6 +1621,7 @@ impl App {
              fullscreen: false,
              video_on: false,
              video: Default::default(),
@@ -11021,7 +12234,7 @@ index 252e6b9..b5aeb32 100644
              // Off unless asked for: a clip comes from Spotify, so the listener opts in.
              show_canvas: get("show_canvas").is_some_and(|v| v == "1"),
              show_past_lines: get("show_past_lines").is_none_or(|v| v == "1"),
-@@ -1600,6 +1774,213 @@ impl App {
+@@ -1600,6 +1784,213 @@ impl App {
          }
      }
  
@@ -11235,7 +12448,7 @@ index 252e6b9..b5aeb32 100644
      fn nav_forward(&mut self) {
          if let Some(p) = self.forward.pop() {
              self.apple.clear();
-@@ -1702,6 +2083,19 @@ impl App {
+@@ -1702,6 +2093,19 @@ impl App {
          }
      }
  
@@ -11255,7 +12468,7 @@ index 252e6b9..b5aeb32 100644
      /// Apple's shelves for one of its browse pages, asked once per visit: `path` is
      /// Apple's own (`gb/new`, `gb/search`), so each page keeps its storefront.
      fn ask_apple_feed(&mut self, path: &str) {
-@@ -1817,7 +2211,7 @@ impl App {
+@@ -1817,7 +2221,7 @@ impl App {
          // With the icon tint off, a preset that borrows the cover's colour keeps the app's
          // own red instead; a preset that names its own colour is untouched by the switch.
          let untinted = !self.icon_tint && self.look().accent == "cover";
@@ -11264,7 +12477,7 @@ index 252e6b9..b5aeb32 100644
          if theme::light() {
              // A pale cover colour would barely show on light pages: deepen it.
              let luma = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-@@ -1828,8 +2222,8 @@ impl App {
+@@ -1828,8 +2232,8 @@ impl App {
          c
      }
  
@@ -11275,7 +12488,7 @@ index 252e6b9..b5aeb32 100644
      fn light_pages(&self, ctx: &egui::Context) -> bool {
          self.look().id == crate::preset::DEFAULT_ID && self.appearance.is_light(ctx)
      }
-@@ -1911,6 +2305,13 @@ impl App {
+@@ -1911,6 +2315,13 @@ impl App {
      }
  
      pub(crate) fn run_logic(&mut self, ctx: &egui::Context, now: f64, has_window: bool) {
@@ -11289,10 +12502,11 @@ index 252e6b9..b5aeb32 100644
          let links = crate::deeplink::take();
          let reveal = crate::deeplink::take_show() || !links.is_empty();
          self.tray_window(ctx, reveal);
-@@ -1929,6 +2330,16 @@ impl App {
+@@ -1929,6 +2340,17 @@ impl App {
              m.set_playing(playing);
          }
          self.request_lyric_extras();
++        self.island_tick(ctx);
 +        // What is listened to: seconds, plays, artists, the latest songs.
 +        let dt = (now - self.stats_at).clamp(0.0, 1.0) as f32;
 +        self.stats_at = now;
@@ -11306,7 +12520,7 @@ index 252e6b9..b5aeb32 100644
          // Upload: files from the picker, or dropped onto the window.
          let mut files = self.picked_uploads.lock().unwrap().take().unwrap_or_default();
          files.extend(ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
-@@ -1989,6 +2400,7 @@ impl App {
+@@ -1989,6 +2411,7 @@ impl App {
          }
          if has_window {
              fit_window_to_monitor(ctx);
@@ -11314,7 +12528,7 @@ index 252e6b9..b5aeb32 100644
          }
          // Dev hook: YTM_MINI=<secs>[,<secs>…] switches between the mini player and the
          // full window at those times (YTM_MINI=1: the mini player after a second).
-@@ -2015,6 +2427,7 @@ impl App {
+@@ -2015,6 +2438,7 @@ impl App {
          self.sync_lastfm();
          self.sync_server_queue(ctx, now);
          self.tick_updates(ctx, now);
@@ -11322,7 +12536,7 @@ index 252e6b9..b5aeb32 100644
          let np = widgets::NowPlaying {
              song: self.current_id().map(str::to_owned),
              source: self.queue_source.clone(),
-@@ -2040,20 +2453,45 @@ impl App {
+@@ -2040,20 +2464,45 @@ impl App {
                  ctx.request_repaint_after(Duration::from_millis(250));
              }
          } else if self.np_open && playing && !self.mini.busy() {
@@ -11370,7 +12584,7 @@ index 252e6b9..b5aeb32 100644
          self.run_logic(ctx, ctx.input(|i| i.time), true);
      }
  
-@@ -2066,6 +2504,10 @@ impl eframe::App for App {
+@@ -2066,6 +2515,10 @@ impl eframe::App for App {
          let now = ctx.input(|i| i.time);
          let screen = ctx.content_rect();
  
@@ -11381,7 +12595,7 @@ index 252e6b9..b5aeb32 100644
          self.sync_look();
          let look = self.look();
          // Now playing is dark; once it's most of the way up, so is the player bar under it.
-@@ -2096,7 +2538,9 @@ impl eframe::App for App {
+@@ -2096,7 +2549,9 @@ impl eframe::App for App {
          if dev_var("YTM_FULLSCREEN").and_then(|v| v.parse::<f64>().ok()).is_some_and(|t| now >= t) && !self.fullscreen {
              self.set_fullscreen(&ctx, true);
          }
@@ -11392,7 +12606,7 @@ index 252e6b9..b5aeb32 100644
          theme::set_mode(&ctx, light);
          if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
              self.apply_chrome(&ctx);
-@@ -2106,7 +2550,6 @@ impl eframe::App for App {
+@@ -2106,7 +2561,6 @@ impl eframe::App for App {
          // The full-screen player always keeps the sung lines: its sheet is the whole
          // picture, and the setting only trims the panels.
          ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lyrics-past"), self.show_past_lines || self.fullscreen));
@@ -11400,7 +12614,7 @@ index 252e6b9..b5aeb32 100644
          // Once now playing has slid all the way up it hides everything but the player
          // bar, so the pages and the full-screen background under it aren't drawn.
          let covered = !self.fullscreen && np >= 1.0;
-@@ -2140,32 +2583,16 @@ impl eframe::App for App {
+@@ -2140,32 +2594,16 @@ impl eframe::App for App {
                  .exact_size(self.bar_height())
                  .frame(egui::Frame::new())
                  .show_separator_line(false)
@@ -11441,7 +12655,7 @@ index 252e6b9..b5aeb32 100644
              let section = ui.available_rect_before_wrap();
              let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
              if q > 0.01 {
-@@ -2173,7 +2600,7 @@ impl eframe::App for App {
+@@ -2173,7 +2611,7 @@ impl eframe::App for App {
                      .exact_size(380.0 * q)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -11450,7 +12664,7 @@ index 252e6b9..b5aeb32 100644
              }
              // The words of the song being played, beside the page: opening the lyrics
              // leaves what you were looking at where it was.
-@@ -2183,16 +2610,18 @@ impl eframe::App for App {
+@@ -2183,16 +2621,18 @@ impl eframe::App for App {
                      .exact_size(380.0 * l)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -11472,7 +12686,7 @@ index 252e6b9..b5aeb32 100644
                      bottom: 0,
                  }))
                  .show(ui, |ui| {
-@@ -2208,9 +2637,17 @@ impl eframe::App for App {
+@@ -2208,9 +2648,17 @@ impl eframe::App for App {
                  .order(egui::Order::Middle)
                  .show(&ctx, |ui| {
                      ui.scope_builder(egui::UiBuilder::new().max_rect(strip).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
@@ -11490,7 +12704,7 @@ index 252e6b9..b5aeb32 100644
          }
          if np > 0.001 {
              let pages = theme::set_mode(&ctx, false);
-@@ -2221,17 +2658,33 @@ impl eframe::App for App {
+@@ -2221,17 +2669,33 @@ impl eframe::App for App {
          lyrics_share::show(&ctx, &mut self.lyrics_share);
          notes::card(self, &ctx);
          notes::dialog(self, &ctx);
@@ -11525,7 +12739,7 @@ index 252e6b9..b5aeb32 100644
  
          if dev_var("YTM_THEME_TOUR").is_some() {
              self.theme_tour(&ctx, now);
-@@ -2374,6 +2827,7 @@ impl eframe::App for App {
+@@ -2374,6 +2838,7 @@ impl eframe::App for App {
              }
          }
          storage.set_string("playlist_order", self.playlist_order.join("\n"));
@@ -11533,7 +12747,7 @@ index 252e6b9..b5aeb32 100644
          storage.set_string("hidden_playlists", self.hidden_playlists.iter().cloned().collect::<Vec<_>>().join("\n"));
          storage.set_string("fav_artists", self.fav_artists.iter().cloned().collect::<Vec<_>>().join("\n"));
          // Pretend versions (dev hook) mustn't decide the real "what's new".
-@@ -2392,7 +2846,31 @@ impl eframe::App for App {
+@@ -2392,7 +2857,32 @@ impl eframe::App for App {
              storage.set_string("font", theme::font_choice());
          }
          storage.set_string("anim_bg", b(self.anim_bg));
@@ -11548,6 +12762,7 @@ index 252e6b9..b5aeb32 100644
 +        storage.set_string("old_player", b(self.old_player));
 +        storage.set_string("clock_24h", b(self.clock_24h));
 +        storage.set_string("clock_burn_in", b(self.clock_burn_in));
++        storage.set_string("dynamic_island", b(self.dynamic_island));
 +        storage.set_string("fix_flicker", b(self.fix_flicker));
 +        storage.set_string("sync_win_volume", b(self.sync_win_volume));
 +        storage.set_string("diag_log", b(self.diag_log));
@@ -11565,7 +12780,7 @@ index 252e6b9..b5aeb32 100644
          storage.set_string("reactive_bg", b(self.reactive_bg));
          storage.set_string("disable_blur", b(self.disable_blur));
          storage.set_string("animated_artwork", b(self.animated_artwork));
-@@ -2491,11 +2969,8 @@ fn relaunch() {
+@@ -2491,11 +2981,8 @@ fn relaunch() {
      log::info!("restarting");
      #[cfg(windows)]
      {
@@ -11579,7 +12794,7 @@ index 252e6b9..b5aeb32 100644
      }
      #[cfg(target_os = "linux")]
      {
-@@ -2543,6 +3018,112 @@ struct PlayingAs {
+@@ -2543,6 +3030,112 @@ struct PlayingAs {
  }
  
  
@@ -11692,7 +12907,7 @@ index 252e6b9..b5aeb32 100644
  /// A restored window size can exceed the monitor (e.g. saved after maximizing),
  /// leaving the player bar partly off-screen. Once at startup, maximize instead.
  fn fit_window_to_monitor(ctx: &egui::Context) {
-@@ -2639,7 +3220,7 @@ pub use crate::model::shuffle;
+@@ -2639,7 +3232,7 @@ pub use crate::model::shuffle;
  /// can't change while running, and the check touches the disk, so it runs once.
  fn updatable() -> bool {
      static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -14005,7 +15220,7 @@ index 0000000..88cccbd
 +    widgets::pill(ui, "Start listening", Some(icon::PLAY), true).clicked()
 +}
 diff --git a/src/ui/pages.rs b/src/ui/pages.rs
-index 899a3c7..0f48cdb 100644
+index 899a3c7..f45d1eb 100644
 --- a/src/ui/pages.rs
 +++ b/src/ui/pages.rs
 @@ -59,24 +59,72 @@ fn shelf_shape(cards: &[Card]) -> Shape {
@@ -14870,7 +16085,7 @@ index 899a3c7..0f48cdb 100644
                      ui.add_space(4.0);
                      for (code, name) in super::lyric_prefs::LANGUAGES {
                          let on = app.lyric_prefs.target == *code;
-@@ -3418,6 +3970,55 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3418,6 +3970,62 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.page_blobs, "Blobs on pages");
          });
          divider(ui);
@@ -14919,6 +16134,13 @@ index 899a3c7..0f48cdb 100644
 +            toggle(ui, &mut app.clock_burn_in, "Clock burn-in protection");
 +        });
 +        divider(ui);
++        #[cfg(windows)]
++        {
++            setting_row(ui, "Dynamic island", Some("While Seven is minimized or in the tray, a small pill at the top of the screen shows the lyrics, or the title and artist, of what is playing. Hover it for the controls, click it to open Seven. It stays away from full-screen apps and games."), |ui| {
++                toggle(ui, &mut app.dynamic_island, "Dynamic island");
++            });
++            divider(ui);
++        }
 +        setting_row(ui, "Old maximize player", Some("Brings back the earlier Now Playing: glass buttons, cover reflection, left-aligned title, volume at the top right. Off is the minimal layout."), |ui| {
 +            toggle(ui, &mut app.old_player, "Old maximize player");
 +        });
@@ -14926,7 +16148,7 @@ index 899a3c7..0f48cdb 100644
          setting_row(ui, "Colour icons to the song", Some("The marks — play, shuffle, repeat, the progress bar — take the sleeve's colour. Off keeps the app's own."), |ui| {
              toggle(ui, &mut app.icon_tint, "Colour icons to the song");
          });
-@@ -3426,10 +4027,6 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3426,10 +4034,6 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.disable_blur, "Power saver / Disable background blur");
          });
          divider(ui);
@@ -14937,7 +16159,7 @@ index 899a3c7..0f48cdb 100644
          setting_row(ui, "Font", Some("For the whole app and the lyrics. Any font installed on this PC works, e.g. one made for your language."), |ui| {
              if let Some(name) = font_picker(ui) {
                  theme::set_font_choice(&name);
-@@ -3456,7 +4053,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3456,7 +4060,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
  fn settings_player(app: &mut App, ui: &mut Ui) {
      section_label(ui, "Player appearance", None);
      settings_card(ui, |ui| {
@@ -14946,7 +16168,7 @@ index 899a3c7..0f48cdb 100644
              toggle(ui, &mut app.video_hd, "HD music videos");
          });
          divider(ui);
-@@ -3491,6 +4088,14 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
+@@ -3491,6 +4095,14 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.anim_bg, "Animated background");
          });
          divider(ui);
@@ -14961,7 +16183,7 @@ index 899a3c7..0f48cdb 100644
          setting_row(ui, "Pulse with the music", Some("The background swells with the beat."), |ui| {
              toggle(ui, &mut app.reactive_bg, "Pulse with the music");
          });
-@@ -3499,7 +4104,6 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
+@@ -3499,7 +4111,6 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.show_nerd_stats, "Stats for nerds");
          });
      });
@@ -14969,7 +16191,7 @@ index 899a3c7..0f48cdb 100644
  }
  
  /// Settings › Window.
-@@ -3511,8 +4115,43 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
+@@ -3511,8 +4122,43 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.close_to_tray, "Close to tray");
          });
          divider(ui);
@@ -15015,7 +16237,7 @@ index 899a3c7..0f48cdb 100644
          });
          divider(ui);
          let api = crate::renderer::api_name();
-@@ -3540,6 +4179,123 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
+@@ -3540,6 +4186,123 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
              }
          }
      });
@@ -15139,7 +16361,7 @@ index 899a3c7..0f48cdb 100644
  }
  
  /// Settings › Connections.
-@@ -3593,8 +4349,8 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
+@@ -3593,8 +4356,8 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
                      });
                  });
                  divider(ui);
@@ -15150,7 +16372,7 @@ index 899a3c7..0f48cdb 100644
                  });
              }
          });
-@@ -3609,7 +4365,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
+@@ -3609,7 +4372,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
          let busy = app.lastfm_busy.load(Ordering::Relaxed);
          let desc = match &app.lastfm_user {
              Some(name) => format!("Scrobbling what you play to {name}'s profile."),
@@ -15159,7 +16381,7 @@ index 899a3c7..0f48cdb 100644
              None => "Scrobble what you play to your Last.fm profile.".to_owned(),
          };
          let (mut connect, mut disconnect) = (false, false);
-@@ -3722,7 +4478,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3722,7 +4485,7 @@ fn network(app: &mut App, ui: &mut Ui) {
      use crate::proxy::{self, Setting};
      let same = |a: &Setting, b: &Setting| std::mem::discriminant(a) == std::mem::discriminant(b);
      let mut pick = None;
@@ -15168,7 +16390,7 @@ index 899a3c7..0f48cdb 100644
          let btn = dropdown_button(ui, app.proxy_mode.label(), 220.0, "Proxy");
          egui::Popup::menu(&btn).show(|ui| {
              ui.set_width(220.0);
-@@ -3754,7 +4510,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3754,7 +4517,7 @@ fn network(app: &mut App, ui: &mut Ui) {
              divider(ui);
              let desc = match proxy::system() {
                  Some(p) => format!("Windows is set to use {}.", proxy::redact(&p)),
@@ -15177,7 +16399,7 @@ index 899a3c7..0f48cdb 100644
              };
              setting_row(ui, "Windows proxy", Some(&desc), |_| {});
          }
-@@ -3793,7 +4549,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3793,7 +4556,7 @@ fn network(app: &mut App, ui: &mut Ui) {
      let desc = match &result {
          Some(Some((_, msg))) => msg.clone(),
          Some(None) => "Checking…".to_owned(),
@@ -15186,7 +16408,7 @@ index 899a3c7..0f48cdb 100644
      };
      setting_row(ui, "Test connection", Some(&desc), |ui| {
          if matches!(result, Some(None)) {
-@@ -3807,7 +4563,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3807,7 +4570,7 @@ fn network(app: &mut App, ui: &mut Ui) {
              *slot.lock().unwrap() = Some(None);
              app.backend.spawn(async move {
                  let out = match proxy::test(&s).await {
@@ -15195,7 +16417,7 @@ index 899a3c7..0f48cdb 100644
                      Err(e) => (false, format!("Didn't connect: {e:#}")),
                  };
                  *slot.lock().unwrap() = Some(Some(out));
-@@ -3844,7 +4600,7 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
+@@ -3844,7 +4607,7 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
      egui::Popup::menu(&btn).show(|ui| {
          ui.set_width(220.0);
          ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -15204,7 +16426,7 @@ index 899a3c7..0f48cdb 100644
              ui.add_space(4.0);
              let mut row = |ui: &mut Ui, label: &str, value: &str| {
                  let on = current.eq_ignore_ascii_case(value);
-@@ -3889,25 +4645,30 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
+@@ -3889,25 +4652,30 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
  
  const SYSTEM_DEFAULT: &str = "Windows default";
  
@@ -15241,7 +16463,7 @@ index 899a3c7..0f48cdb 100644
              ui.add_space(4.0);
              if option_row(ui, SYSTEM_DEFAULT, app.output_device.is_none()).clicked() {
                  pick = Some(None);
-@@ -3928,6 +4689,12 @@ fn output_device_picker(app: &mut App, ui: &mut Ui) {
+@@ -3928,6 +4696,12 @@ fn output_device_picker(app: &mut App, ui: &mut Ui) {
      }
  }
  
@@ -15254,7 +16476,7 @@ index 899a3c7..0f48cdb 100644
  /// A dropdown's closed state: the chosen value and a chevron on a glass pill.
  pub(super) fn dropdown_button(ui: &mut Ui, value: &str, width: f32, name: &str) -> egui::Response {
      let (rect, resp) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
-@@ -3993,15 +4760,62 @@ pub(super) fn section_label(ui: &mut Ui, title: &str, value: Option<&str>) {
+@@ -3993,15 +4767,62 @@ pub(super) fn section_label(ui: &mut Ui, title: &str, value: Option<&str>) {
      if !s.shown {
          return;
      }
@@ -15320,7 +16542,7 @@ index 899a3c7..0f48cdb 100644
  pub(super) fn settings_card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
      if !settings_group_shown(ui) {
          return;
-@@ -4137,8 +4951,13 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
+@@ -4137,8 +4958,13 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
      resp
  }
  
@@ -15336,7 +16558,7 @@ index 899a3c7..0f48cdb 100644
      let size = vec2((g.size().x + 18.0).max(30.0), 26.0);
      let rect = Rect::from_min_size(pos2(right.x - size.x, right.y - size.y / 2.0), size);
 diff --git a/src/ui/playback.rs b/src/ui/playback.rs
-index 0ecb179..5168e1d 100644
+index 0ecb179..4c2a776 100644
 --- a/src/ui/playback.rs
 +++ b/src/ui/playback.rs
 @@ -11,7 +11,7 @@ use crate::lyrics::Lyrics;
@@ -15348,6 +16570,15 @@ index 0ecb179..5168e1d 100644
  
  /// Where in the blend the two songs trade places: the outgoing one holds its level for
  /// the first 30% (see `audio::mix_handoff`) and the curves are mirrors, so the next song
+@@ -24,7 +24,7 @@ impl App {
+     }
+ 
+     /// The lyrics shown for the current song: the song's pick, then the listener's order.
+-    fn lyric_choice(&self) -> Option<&Lyrics> {
++    pub(super) fn lyric_choice(&self) -> Option<&Lyrics> {
+         let (id, set) = self.lyrics.as_ref()?;
+         set.get(self.lyric_prefs.choose(id, set)?)
+     }
 @@ -239,8 +239,7 @@ impl App {
          self.resume_at = Some(Duration::ZERO);
          self.resume_counts = true;
