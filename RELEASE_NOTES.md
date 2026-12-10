@@ -1,3 +1,19 @@
+## Glass clock
+
+- With Specular 26 or Specular 27, the digits in Clock mode are see-through glass with the same lit edge. Default and No outline keep the solid white digits.
+
+## Thinner specular outlines
+
+- Specular 26 and Specular 27 on the rail, player, notifications and menus are now as thin as on the dynamic island.
+
+## Outline style at first launch
+
+- New installs now see a "Choose your outline style" step during setup, with a sample of each style. The choice applies at once and can be changed later in Settings > Appearance.
+
+## Dynamic island menu
+
+- "Hide dynamic island" is now at the top of the right-click and three-dot menu.
+
 ## One outline setting for every glass surface
 
 - Settings > Appearance > Outline now covers the tab rail, the player bar, notifications, menus and the dynamic island.
