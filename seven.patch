@@ -17444,7 +17444,7 @@ index 706e59a..74a85d6 100644
      }
  }
 diff --git a/src/ui/shell.rs b/src/ui/shell.rs
-index 96240d4..1f77c44 100644
+index 96240d4..cd2c6dd 100644
 --- a/src/ui/shell.rs
 +++ b/src/ui/shell.rs
 @@ -3,6 +3,7 @@
@@ -17775,29 +17775,16 @@ index 96240d4..1f77c44 100644
 -                ui.data_mut(|d| d.remove_temp::<String>(drag_key));
 -            }
 -        });
-+pub fn top_bar(app: &mut App, ui: &mut Ui) {
-+    // History chevrons: the sidebar's head carried them; the tab bar has no room.
-+    let ctx = ui.ctx().clone();
-+    let mut back = false;
-+    let mut forward = false;
-+    egui::Area::new(egui::Id::new("history-buttons")).order(egui::Order::Middle).fixed_pos(pos2(14.0, 12.0)).show(&ctx, |ui| {
-+        let (rect, _) = ui.allocate_exact_size(vec2(64.0, 28.0), Sense::hover());
-+        back = history_button(ui, pos2(rect.left() + 14.0, rect.center().y), icon::CHEVRON_LEFT, "Back");
-+        forward = history_button(ui, pos2(rect.left() + 40.0, rect.center().y), icon::CHEVRON_RIGHT, "Forward");
-     });
+-    });
 -    if let Some(id) = hide {
 -        app.hidden_playlists.insert(id);
-+    if back {
-+        app.nav_back();
-     }
+-    }
 -    if let Some((dragged, target)) = reorder {
 -        if let (Some(from), Some(to)) = (app.playlist_order.iter().position(|x| x == &dragged), app.playlist_order.iter().position(|x| x == &target)) {
 -            let id = app.playlist_order.remove(from);
 -            app.playlist_order.insert(to.min(app.playlist_order.len()), id);
 -        }
-+    if forward {
-+        app.nav_forward();
-     }
+-    }
 -    let ready = app.updater.as_ref().and_then(|u| match u.state() {
 -        crate::update::State::Ready { version, .. } => Some(version),
 -        _ => None,
@@ -17851,10 +17838,21 @@ index 96240d4..1f77c44 100644
 -        if resp.clicked() {
 -            go_to = Some(Page::Settings);
 -        }
--    });
++pub fn top_bar(app: &mut App, ui: &mut Ui) {
++    // History chevrons: the sidebar's head carried them; the tab bar has no room.
++    let ctx = ui.ctx().clone();
++    let mut back = false;
++    let mut forward = false;
++    egui::Area::new(egui::Id::new("history-buttons")).order(egui::Order::Middle).fixed_pos(pos2(14.0, 12.0)).show(&ctx, |ui| {
++        let (rect, _) = ui.allocate_exact_size(vec2(64.0, 28.0), Sense::hover());
++        back = history_button(ui, pos2(rect.left() + 14.0, rect.center().y), icon::CHEVRON_LEFT, "Back");
++        forward = history_button(ui, pos2(rect.left() + 40.0, rect.center().y), icon::CHEVRON_RIGHT, "Forward");
+     });
 -    if restart {
 -        app.restart_to_update(ui.ctx());
--    }
++    if back {
++        app.nav_back();
+     }
 -    if let Some(page) = go_to {
 -        if matches!(page, Page::Search(_)) {
 -            // Search lands on the search page with the caret in the box; already there,
@@ -17866,7 +17864,9 @@ index 96240d4..1f77c44 100644
 -        } else {
 -            app.actions.push(Action::Go(page));
 -        }
--    }
++    if forward {
++        app.nav_forward();
+     }
 -}
 -
 -// ------------------------------------------------------------------ top bar
@@ -17958,7 +17958,7 @@ index 96240d4..1f77c44 100644
                      if let Some((t, _)) = app.forgetting.take_if(|(_, at)| now - *at >= 0.18) {
                          app.suggestions.1.retain(|s| s.forget.as_deref() != Some(t.as_str()));
                      }
-@@ -872,32 +550,265 @@ pub fn grey_frost(app: &App, ui: &Ui, rect: Rect, radius: f32, alpha: f32) {
+@@ -872,32 +550,267 @@ pub fn grey_frost(app: &App, ui: &Ui, rect: Rect, radius: f32, alpha: f32) {
      ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::with_alpha(theme::glass(0.16), alpha)), egui::StrokeKind::Inside);
  }
  
@@ -17978,7 +17978,9 @@ index 96240d4..1f77c44 100644
 +    }
 +    p.rect_filled(rect, radius, Color32::from_rgba_unmultiplied(0x13, 0x13, 0x13, 224));
 +    match outline() {
-+        0 => p.rect_stroke(rect, radius, Stroke::new(2.0, Color32::from_white_alpha(13)), egui::StrokeKind::Inside),
++        0 => {
++            p.rect_stroke(rect, radius, Stroke::new(2.0, Color32::from_white_alpha(13)), egui::StrokeKind::Inside);
++        }
 +        style => specular_rim(&ui.ctx().layer_painter(ui.layer_id()).with_clip_rect(ui.clip_rect()), rect, radius, style, ui.opacity()),
 +    }
 +}
@@ -18242,7 +18244,7 @@ index 96240d4..1f77c44 100644
  }
  
  /// The blurred sleeve in three finishes: raw for the bars, which lay their own tint over
-@@ -933,37 +844,13 @@ fn frost_textures(app: &App, ctx: &egui::Context) -> Option<(egui::TextureHandle
+@@ -933,37 +846,13 @@ fn frost_textures(app: &App, ctx: &egui::Context) -> Option<(egui::TextureHandle
      Some(t)
  }
  
@@ -18287,7 +18289,7 @@ index 96240d4..1f77c44 100644
  }
  
  /// The player: one frosted capsule floating over the bottom of the window, as in the
-@@ -974,7 +861,6 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -974,7 +863,6 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
      if frosted {
          // The page scrolls on under this strip: fade it out rather than end it at the
          // player's edge. Clicks in the fade stay with the player, not the rows beneath.
@@ -18295,7 +18297,7 @@ index 96240d4..1f77c44 100644
          ui.interact(full, ui.id().with("player-strip"), Sense::hover());
      }
      // Apple's floating player, measured off its own page: a 52 pt pill of its own width,
-@@ -994,27 +880,19 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -994,27 +882,19 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
      let text_w = (full.width() - 40.0 - (PAD * 2.0 + ART + 8.0 + GAP + t_w + GAP + u_w)).clamp(60.0, 200.0);
      let w = (PAD * 2.0 + ART + 8.0 + text_w + GAP + t_w + GAP + u_w).min(full.width() - 24.0);
      let cap = Rect::from_center_size(pos2(full.center().x, full.bottom() - 20.0 - H / 2.0), vec2(w, H));
@@ -18335,7 +18337,7 @@ index 96240d4..1f77c44 100644
  
      let status = app.audio.status.clone();
      // An Automix handoff keeps the outgoing song on this strip until the next one is
-@@ -1059,19 +937,20 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1059,19 +939,20 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
      };
      let r = tbtn(ui, sh_x, "shuffle", "Shuffle");
      let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.12);
@@ -18358,7 +18360,7 @@ index 96240d4..1f77c44 100644
      let morph = theme::anim_bool(&ctx, "bar-play-morph", playing || app.buffering, 0.18);
      if app.buffering {
          let a = now as f32 * 6.0;
-@@ -1083,10 +962,10 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1083,10 +964,10 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
          // through a buffer, and a hard cut between the two weights flickers.
          let fg = ink(0.55 + 0.45 * h);
          if morph < 1.0 {
@@ -18371,7 +18373,7 @@ index 96240d4..1f77c44 100644
          }
      }
      if r.clicked() && enabled {
-@@ -1094,7 +973,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1094,7 +975,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
      }
      let r = tbtn(ui, nx_x, "next", "Next");
      let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.12);
@@ -18380,7 +18382,7 @@ index 96240d4..1f77c44 100644
      if r.clicked() && enabled {
          app.next();
      }
-@@ -1105,7 +984,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1105,7 +986,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
      };
      let r = tbtn(ui, rp_x, "repeat", "Repeat");
      let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.12);
@@ -18389,7 +18391,7 @@ index 96240d4..1f77c44 100644
      if r.clicked() {
          app.queue.repeat = match app.queue.repeat {
              Repeat::Off => Repeat::All,
-@@ -1138,7 +1017,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1138,7 +1019,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
          Some((_, _, pos)) => *pos,
          None => status.position_smooth().as_secs_f32(),
      };
@@ -18398,7 +18400,7 @@ index 96240d4..1f77c44 100644
      let seek_hit = Rect::from_min_max(pos2(text_l, cap.bottom() - 12.0), pos2(text_r, cap.bottom()));
      let sresp = ui.interact(seek_hit, ui.scope_id().with("bar-seek"), if held { Sense::hover() } else { Sense::click_and_drag() });
      let sresp = if total > 0.0 && !held { sresp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { sresp };
-@@ -1165,6 +1044,21 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1165,6 +1046,21 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
          ui.painter().rect_filled(Rect::from_min_size(line_r.min, vec2(line_r.width() * frac, thick)), thick / 2.0, accent);
      }
      let at = |p: Pos2| (((p.x - sx0) / (sx1 - sx0)).clamp(0.0, 1.0) * total).max(0.0);
@@ -18420,7 +18422,7 @@ index 96240d4..1f77c44 100644
  
      // Sleeve: the mark when nothing is playing; a click goes up into the player.
      match &track {
-@@ -1194,7 +1088,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1194,7 +1090,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
      // the times, which take the same row so nothing overlaps.
      let (title, _) = match &track {
          Some(t) => (t.title.clone(), ()),
@@ -18429,7 +18431,7 @@ index 96240d4..1f77c44 100644
      };
      let fade = 1.0 - 0.7 * focus;
      let afade = 1.0 - focus;
-@@ -1268,9 +1162,6 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1268,9 +1164,6 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
                  app.np_tab = if queue_open { NpTab::Art } else { NpTab::UpNext };
              } else {
                  app.queue_open = !app.queue_open;
@@ -18439,7 +18441,7 @@ index 96240d4..1f77c44 100644
              }
          }
          let lyrics_on = super::nowplaying::lyrics_shown(app, &ctx) || app.lyrics_open;
-@@ -1282,8 +1173,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1282,8 +1175,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
                  app.np_open = false;
                  app.lyrics_open = false;
              } else {
@@ -18449,7 +18451,7 @@ index 96240d4..1f77c44 100644
                  app.lyrics_open = true;
                  super::nowplaying::force_lyrics(app, &ctx);
              }
-@@ -1298,7 +1188,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1298,7 +1190,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
          let popup = if super::dev_var("YTM_MENU").is_some() { popup.open(now >= 12.0) } else { popup };
          popup
              .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -18458,7 +18460,7 @@ index 96240d4..1f77c44 100644
                  ui.set_min_width(220.0);
                  ui.set_max_width(260.0);
                  if widgets::menu_action_star(ui, liked, if liked { "Remove from favourites" } else { "Add to favourites" })
-@@ -1327,17 +1217,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1327,17 +1219,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
          }
      }
  
@@ -18477,7 +18479,7 @@ index 96240d4..1f77c44 100644
  }
  
  /// The BitChord mark, white, fitted inside `r` (the sleeve slot when nothing plays).
-@@ -1346,10 +1226,10 @@ fn paint_mark(ui: &Ui, r: Rect) {
+@@ -1346,10 +1228,10 @@ fn paint_mark(ui: &Ui, r: Rect) {
  }
  
  /// The BitChord mark, fitted inside `r`, tinted `tint`.
@@ -18490,7 +18492,7 @@ index 96240d4..1f77c44 100644
      let key = egui::Id::unique("bitchord-mark");
      let tex = match ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(key)) {
          Some(t) => t,
-@@ -1499,7 +1379,7 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str, close: bool) {
+@@ -1499,7 +1381,7 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str, close: bool) {
      let seed = app.queue_seed.as_deref() != Some(seed_key.as_str());
      let h = QUEUE_ROW_H + ui.spacing().item_spacing.y;
      let want = cur as f32 * h;
@@ -18499,7 +18501,7 @@ index 96240d4..1f77c44 100644
      if seed {
          area = area.vertical_scroll_offset(want);
      }
-@@ -1616,15 +1496,38 @@ pub fn toast(app: &mut App, ctx: &egui::Context, now: f64) {
+@@ -1616,15 +1498,38 @@ pub fn toast(app: &mut App, ctx: &egui::Context, now: f64) {
          .fixed_pos(Pos2::new(screen.center().x, if screen.height() < 200.0 { screen.center().y + 22.0 } else { screen.bottom() - 104.0 } + 14.0 * (1.0 - t)))
          .show(ctx, |ui| {
              ui.set_opacity(t);
@@ -20044,7 +20046,7 @@ index 821455d..06177c3 100644
                  app.toast(format!("Finished copying {name} from Spotify"));
              }
 diff --git a/src/ui/widgets.rs b/src/ui/widgets.rs
-index f44bea1..6b2454f 100644
+index f44bea1..a42643e 100644
 --- a/src/ui/widgets.rs
 +++ b/src/ui/widgets.rs
 @@ -88,6 +88,43 @@ pub fn text_at(ui: &Ui, pos: Pos2, text: &str, font: egui::FontId, color: Color3
@@ -20317,7 +20319,7 @@ index f44bea1..6b2454f 100644
      if response.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
          ui.painter().rect_filled(rect, 7.0, theme::glass(0.16));
      }
-@@ -857,14 +984,33 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
+@@ -857,14 +984,34 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
          (false, false) => (egui::RectAlign::TOP_START, above),
          (false, true) => (egui::RectAlign::TOP_END, above),
      };
@@ -20343,7 +20345,8 @@ index f44bea1..6b2454f 100644
 +        let ctx = self.ctx().clone();
 +        let shown = self.show(content);
 +        if let Some(menu) = &shown {
-+            let radius = f32::from(ctx.style().visuals.menu_corner_radius.nw);
++            // The menu frame's own corner radius: `theme::visuals` sets it from the preset's panel radius.
++            let radius = crate::preset::active().app.panel_radius.clamp(0.0, 32.0).floor();
 +            super::shell::specular_rim(&ctx.layer_painter(menu.response.layer_id), menu.response.rect, radius, super::shell::outline(), 1.0);
 +        }
 +        shown
@@ -20353,7 +20356,7 @@ index f44bea1..6b2454f 100644
  pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<&(String, Option<String>)>, queue_move: Option<(usize, bool, bool)>, acts: &mut Vec<Action>) {
      ui.set_width(MENU_W);
      ui.add_space(3.0);
-@@ -1201,7 +1347,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
+@@ -1201,7 +1348,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
          (sub, _) => sub,
      };
      let title_y = if sub.is_some() { cy - 18.0 } else { cy - 9.0 };
