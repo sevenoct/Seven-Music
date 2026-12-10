@@ -21,3 +21,7 @@
 ## Dynamic island
 
 - Click the speaker in the open island to mute; click again to return to the volume you had.
+
+## Look
+
+- The Specular outlines on the rail, player, notifications and menus are now smooth, like the island's.
