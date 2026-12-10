@@ -25,3 +25,11 @@
 ## Look
 
 - The Specular outlines on the rail, player, notifications and menus are now smooth, like the island's.
+
+## Dynamic island
+
+- Right-click the island (or use the new three dots under the next button) to open the same menu as a song in the app: like, add to playlist, download, play next, add to queue, view queue, start radio and share.
+- New: "Hide dynamic island" in that menu. The island leaves with a short notice and comes back the next time you minimize Seven again.
+- Smoother animation: the island no longer waits on Windows' full-screen check or on the glyph atlas when a new lyric line arrives, and it redraws only the small area it covers.
+- Frames that take too long are now written to the log (Settings > Diagnostics > Save a log) so a stutter can be traced.
+
