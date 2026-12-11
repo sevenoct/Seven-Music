@@ -10881,7 +10881,7 @@ index f869295..c18526c 100644
                          self.video_on = false;
                      } else {
 diff --git a/src/ui/dialogs.rs b/src/ui/dialogs.rs
-index 420d560..b78910a 100644
+index 420d560..e63caed 100644
 --- a/src/ui/dialogs.rs
 +++ b/src/ui/dialogs.rs
 @@ -57,7 +57,7 @@ impl App {
@@ -10893,15 +10893,16 @@ index 420d560..b78910a 100644
                              for card in cards {
                                  if let Target::Playlist(id) = card.target {
                                      if !id.starts_with("PL") { continue; }
-@@ -104,6 +104,7 @@ impl App {
+@@ -104,6 +104,8 @@ impl App {
                  }
              });
          });
++        super::widgets::window_rim(ctx, &modal.response, 16.0);
 +        super::widgets::bloom(ctx, modal.response.layer_id, modal.response.rect.center());
          let dismissed = modal.should_close() || ctx.input(|i| i.key_pressed(egui::Key::Escape));
          if !done && !dismissed { self.dialog = Some(dialog); }
      }
-@@ -156,7 +157,7 @@ impl App {
+@@ -156,7 +158,7 @@ impl App {
                          self.toast("Invite link copied. Whoever opens it can add songs.");
                      }
                      ui.add_space(8.0);
@@ -10910,7 +10911,7 @@ index 420d560..b78910a 100644
                  } else {
                      ui.label(egui::RichText::new("New collaborators can't join. Turn on Allow new collaborators for an invite link.").font(theme::regular(12.5)).color(theme::text_faint()));
                  }
-@@ -191,7 +192,7 @@ fn about_dialog(ui: &mut Ui, title: &str, artist: &str, description: &Option<Opt
+@@ -191,7 +193,7 @@ fn about_dialog(ui: &mut Ui, title: &str, artist: &str, description: &Option<Opt
      match description {
          None => { ui.spinner(); }
          Some(Some(text)) => {
@@ -10919,7 +10920,7 @@ index 420d560..b78910a 100644
                  ui.add(egui::Label::new(egui::RichText::new(text.as_str()).font(theme::regular(14.0)).color(theme::text())).wrap());
              });
              ui.add_space(12.0);
-@@ -317,7 +318,7 @@ fn confirm_delete(ctx: &egui::Context, title: &str, _accent: Color32) -> Option<
+@@ -317,7 +319,7 @@ fn confirm_delete(ctx: &egui::Context, title: &str, _accent: Color32) -> Option<
              ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
              ui.label(egui::RichText::new("Delete playlist?").font(theme::bold(22.0)).color(theme::text()));
              ui.add_space(10.0);
@@ -10928,10 +10929,11 @@ index 420d560..b78910a 100644
              ui.add(egui::Label::new(egui::RichText::new(body).font(theme::regular(14.0)).color(theme::text_dim())).wrap());
              ui.add_space(22.0);
              ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-@@ -339,6 +340,7 @@ fn confirm_delete(ctx: &egui::Context, title: &str, _accent: Color32) -> Option<
+@@ -339,6 +341,8 @@ fn confirm_delete(ctx: &egui::Context, title: &str, _accent: Color32) -> Option<
              });
          });
      });
++    super::widgets::window_rim(ctx, &modal.response, 16.0);
 +    super::widgets::bloom(ctx, modal.response.layer_id, modal.response.rect.center());
      if answer.is_none() && (modal.should_close() || ctx.input(|i| i.key_pressed(egui::Key::Escape))) {
          answer = Some(false);
@@ -12243,10 +12245,10 @@ index 288ad8c..d5a4093 100644
  
 diff --git a/src/ui/help.rs b/src/ui/help.rs
 new file mode 100644
-index 0000000..7955b8e
+index 0000000..2eb92b9
 --- /dev/null
 +++ b/src/ui/help.rs
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,139 @@
 +//! The keyboard shortcut help: press `?` and one glass card lists what the keys do. The keys
 +//! shown are the ones in use (Settings › Keyboard shortcuts changes them), so it never
 +//! disagrees with the app.
@@ -12365,6 +12367,7 @@ index 0000000..7955b8e
 +        }
 +        widgets::icon_at(ui, at, theme::icon::X, 15.0, theme::lerp_color(theme::text_dim(), theme::text(), hot));
 +    });
++    super::widgets::window_rim(ctx, &modal.response, 24.0);
 +    super::widgets::bloom(ctx, modal.response.layer_id, modal.response.rect.center());
 +    // Closes on Esc, on a click anywhere (the card, outside it, its own mark), and on ? or / again
 +    // (see `App::shortcuts`).
@@ -13498,7 +13501,7 @@ index 2137a5f..d6d2ead 100644
      }
  }
 diff --git a/src/ui/lyrics_share.rs b/src/ui/lyrics_share.rs
-index a3a7519..50bd6bd 100644
+index a3a7519..a11289b 100644
 --- a/src/ui/lyrics_share.rs
 +++ b/src/ui/lyrics_share.rs
 @@ -205,7 +205,7 @@ pub(super) fn show(ctx: &egui::Context, slot: &mut Option<LyricsShare>) {
@@ -13510,15 +13513,16 @@ index a3a7519..50bd6bd 100644
                          for (i, line) in state.lines.iter().enumerate() {
                              let chosen = state.selection.picks.contains(&i);
                              let label = format!("{}  {}", if chosen { "☑" } else { "☐" }, line.text);
-@@ -270,6 +270,7 @@ pub(super) fn show(ctx: &egui::Context, slot: &mut Option<LyricsShare>) {
+@@ -270,6 +270,8 @@ pub(super) fn show(ctx: &egui::Context, slot: &mut Option<LyricsShare>) {
                  });
              });
          });
++    super::widgets::window_rim(ctx, &modal.response, 16.0);
 +    super::widgets::bloom(ctx, modal.response.layer_id, modal.response.rect.center());
      if state.work.is_none() && (close || modal.should_close() || ctx.input(|i| i.key_pressed(egui::Key::Escape))) {
          *slot = None;
      }
-@@ -345,7 +346,7 @@ impl LyricsShare {
+@@ -345,7 +347,7 @@ impl LyricsShare {
          self.work = Some(Work::Save(rx));
          self.message = None;
          std::thread::spawn(move || {
@@ -13527,7 +13531,7 @@ index a3a7519..50bd6bd 100644
              let result = match path {
                  None => Ok(None),
                  Some(path) if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) => Err("Please choose a filename ending in .png.".into()),
-@@ -396,7 +397,7 @@ fn create_save_temp(destination: &Path, candidates: impl IntoIterator<Item = Str
+@@ -396,7 +398,7 @@ fn create_save_temp(destination: &Path, candidates: impl IntoIterator<Item = Str
  
  fn write_atomically(path: &Path, write: impl FnOnce(&mut File) -> image::ImageResult<()>) -> Result<(), String> {
      static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
@@ -13536,7 +13540,7 @@ index a3a7519..50bd6bd 100644
      let (mut temp, mut file) = create_save_temp(path, candidates).map_err(|e| e.to_string())?;
      let result = write(&mut file).and_then(|()| file.sync_all().map_err(image::ImageError::IoError));
      // Close before renaming or removing the temporary file, including on Windows.
-@@ -540,7 +541,7 @@ fn render_card(card: &Card, definitions: FontDefinitions) -> Result<RgbaImage, S
+@@ -540,7 +542,7 @@ fn render_card(card: &Card, definitions: FontDefinitions) -> Result<RgbaImage, S
      let (mut fonts, (mut rows, body_bottom)) = chosen.ok_or_else(|| "Could not lay out lyrics.".to_owned())?;
      let height = (body_bottom + FOOTER_HEIGHT).ceil() as u32;
      if height > MAX_HEIGHT { return Err("The card is too tall. Deselect lines or turn off translation or romanization.".into()); }
@@ -13545,7 +13549,7 @@ index a3a7519..50bd6bd 100644
      let brand_x = WIDTH as f32 - MARGIN - brand.size().x;
      rows.push(DrawText { galley: brand, at: pos2(brand_x, 72.0), color: [235, 235, 235], reverse_rows: false });
      let thumb_y = height as f32 - 256.0;
-@@ -655,7 +656,7 @@ mod tests {
+@@ -655,7 +657,7 @@ mod tests {
          fn new() -> Self {
              static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
              for _ in 0..128 {
@@ -14813,7 +14817,7 @@ index 252e6b9..5e40bdf 100644
  
  pub fn fmt_time(secs: u32) -> String {
 diff --git a/src/ui/notes.rs b/src/ui/notes.rs
-index f0c14b8..232c125 100644
+index f0c14b8..cedfe11 100644
 --- a/src/ui/notes.rs
 +++ b/src/ui/notes.rs
 @@ -3,7 +3,7 @@
@@ -14944,7 +14948,7 @@ index f0c14b8..232c125 100644
                          });
                      }
                  }
-@@ -230,17 +289,45 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
+@@ -230,17 +289,46 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
          egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 16, bottom: 16 }).show(ui, |ui| {
              ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                  ui.spacing_mut().item_spacing.x = 10.0;
@@ -14968,6 +14972,7 @@ index f0c14b8..232c125 100644
          });
      });
 -    if close || modal.should_close() {
++    super::widgets::window_rim(ctx, &modal.response, 16.0);
 +    super::widgets::bloom(ctx, modal.response.layer_id, modal.response.rect.center());
 +    let mut restart = false;
 +    if update_now {
@@ -14995,7 +15000,7 @@ index f0c14b8..232c125 100644
      }
      if restart {
          app.notes_dialog = None;
-@@ -248,6 +335,167 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
+@@ -248,6 +336,168 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
      }
  }
  
@@ -15151,6 +15156,7 @@ index f0c14b8..232c125 100644
 +            });
 +        });
 +    });
++    super::widgets::window_rim(ctx, &modal.response, 16.0);
 +    super::widgets::bloom(ctx, modal.response.layer_id, modal.response.rect.center());
 +    if retry {
 +        u.reload_history();
@@ -15163,7 +15169,7 @@ index f0c14b8..232c125 100644
  /// "Updated to X" in the corner on the first launch of a new version.
  pub fn card(app: &mut App, ctx: &egui::Context) {
      let Some(version) = app.whats_new.clone() else { return };
-@@ -275,10 +523,10 @@ pub fn card(app: &mut App, ctx: &egui::Context) {
+@@ -275,10 +525,10 @@ pub fn card(app: &mut App, ctx: &egui::Context) {
                          ui.add_space(4.0);
                          ui.label(egui::RichText::new(format!("Updated to {version}")).font(theme::semibold(15.0)).color(theme::text()));
                          ui.add_space(3.0);
@@ -15176,7 +15182,7 @@ index f0c14b8..232c125 100644
                      });
                  });
                  ui.add_space(10.0);
-@@ -302,8 +550,8 @@ pub fn card(app: &mut App, ctx: &egui::Context) {
+@@ -302,8 +552,8 @@ pub fn card(app: &mut App, ctx: &egui::Context) {
                  ui.add_space(12.0);
                  ui.horizontal(|ui| {
                      ui.spacing_mut().item_spacing.x = 8.0;
@@ -16979,10 +16985,10 @@ index 0000000..dbf5f4e
 +}
 diff --git a/src/ui/onboarding.rs b/src/ui/onboarding.rs
 new file mode 100644
-index 0000000..8cf6794
+index 0000000..f8482e8
 --- /dev/null
 +++ b/src/ui/onboarding.rs
-@@ -0,0 +1,410 @@
+@@ -0,0 +1,425 @@
 +//! The first launch, and only the first: a welcome, the terms of use, an offer to bring
 +//! playlists over from Spotify (with or without a YouTube Music account), the outline style,
 +//! and a name and photo.
@@ -17055,12 +17061,14 @@ index 0000000..8cf6794
 +        let (want_w, want_h) = if transfer_open { (860.0, 640.0) } else { (460.0, if content_h > 0.0 { content_h + 2.0 * PAD } else { 420.0 }) };
 +        let w = ctx.animate_value_with_time(egui::Id::new("onboarding-w"), f32::min(want_w, max.x), 0.28);
 +        let h = ctx.animate_value_with_time(egui::Id::new("onboarding-h"), f32::min(want_h, max.y), 0.28);
-+        let card = Rect::from_center_size(rect.center() + vec2(0.0, 10.0), vec2(w, h));
++        let pop = widgets::pop_scale(ctx, egui::Id::new("onboarding-pop"));
++        let card = Rect::from_center_size(rect.center() + vec2(0.0, 10.0), vec2(w, h) * pop);
 +        // The same card as every other dialog (`notes::surface`): the same grey, the same
 +        // soft shadow and thin outline.
 +        ui.painter().add(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: theme::shade(0.55) }.as_shape(card, 24.0));
 +        ui.painter().rect_filled(card, 24.0, Color32::from_gray(28));
 +        ui.painter().rect_stroke(card, 24.0, egui::Stroke::new(1.0, Color32::from_gray(44)), egui::StrokeKind::Inside);
++        super::shell::specular_rim(ui.painter(), card, 24.0, super::shell::outline(), 1.0);
 +        if transfer_open {
 +            let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(card).layout(egui::Layout::top_down(egui::Align::Min)));
 +            cu.set_clip_rect(card.shrink(1.0));
@@ -17152,8 +17160,16 @@ index 0000000..8cf6794
 +    let resp = widgets::named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
 +    let hover = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() && ui.is_enabled(), 0.15);
 +    let (fill, fg) = if primary { (theme::lerp_color(Color32::from_gray(240), Color32::WHITE, hover), Color32::from_gray(12)) } else { (theme::glass(0.08 * hover), theme::text_dim()) };
-+    ui.painter().rect_filled(rect, 23.0, fill);
-+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, theme::semibold(15.0), fg);
++    let p = if ui.is_enabled() { widgets::pressed(ui.ctx(), &resp) } else { 0.0 };
++    let plate = widgets::pull(ui.ctx(), &resp, Rect::from_center_size(rect.center(), rect.size() * (1.0 + 0.035 * p)));
++    if primary {
++        ui.painter().rect_filled(plate, 23.0, fill);
++        super::shell::specular_rim(ui.painter(), plate, 23.0, super::shell::outline(), 1.0);
++    } else {
++        widgets::glass_plate(ui.painter(), plate, 23.0, fill, hover);
++    }
++    widgets::glint(ui.painter(), plate);
++    ui.painter().text(plate.center(), Align2::CENTER_CENTER, label, theme::semibold(15.0), fg);
 +    resp.clicked()
 +}
 +
@@ -17192,9 +17208,14 @@ index 0000000..8cf6794
 +    let resp = widgets::named(resp, name).on_hover_cursor(egui::CursorIcon::PointingHand);
 +    let hover = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
 +    let fill = theme::glass(if picked { 0.10 } else { 0.05 * hover });
-+    let line = if picked { theme::text() } else { theme::glass(0.14) };
-+    ui.painter().rect_filled(rect, 14.0, fill);
-+    ui.painter().rect_stroke(rect, 14.0, egui::Stroke::new(1.5, line), egui::StrokeKind::Inside);
++    let line = theme::text();
++    let p = widgets::pressed(ui.ctx(), &resp);
++    let rect = widgets::pull(ui.ctx(), &resp, Rect::from_center_size(rect.center(), rect.size() * (1.0 + 0.05 * p)));
++    widgets::glass_plate(ui.painter(), rect, 14.0, fill, 1.0);
++    if picked {
++        ui.painter().rect_stroke(rect, 14.0, egui::Stroke::new(1.5, line), egui::StrokeKind::Inside);
++    }
++    widgets::glint(ui.painter(), rect);
 +    flag(ui.painter(), egui::pos2(rect.left() + 29.0, rect.center().y), 13.0, choice == 1);
 +    ui.painter().text(egui::pos2(rect.left() + 54.0, rect.center().y), Align2::LEFT_CENTER, name, theme::semibold(14.0), theme::text());
 +    resp.clicked()
@@ -22228,7 +22249,7 @@ index 821455d..06177c3 100644
                  app.toast(format!("Finished copying {name} from Spotify"));
              }
 diff --git a/src/ui/widgets.rs b/src/ui/widgets.rs
-index f44bea1..7032d9c 100644
+index f44bea1..9bec9ea 100644
 --- a/src/ui/widgets.rs
 +++ b/src/ui/widgets.rs
 @@ -88,6 +88,43 @@ pub fn text_at(ui: &Ui, pos: Pos2, text: &str, font: egui::FontId, color: Color3
@@ -22275,7 +22296,7 @@ index f44bea1..7032d9c 100644
  /// Single-line text whose artist names are links: underlined on hover, and a click
  /// opens the artist's page. Names without a channel id stay plain text.
  #[allow(clippy::too_many_arguments)]
-@@ -189,18 +226,149 @@ pub fn heart(ui: &Ui, center: Pos2, size: f32, fill: f32, outline: Color32, fill
+@@ -189,18 +226,171 @@ pub fn heart(ui: &Ui, center: Pos2, size: f32, fill: f32, outline: Color32, fill
      }
  }
  
@@ -22343,6 +22364,28 @@ index f44bea1..7032d9c 100644
 +    for k in [1.0, 0.7, 0.4] {
 +        p.circle_filled(c, r * k, theme::glass(0.025));
 +    }
++}
++
++/// The chosen Specular outline round a dialog already on screen. Default and No outline
++/// add nothing: the dialog's own frame is theirs.
++pub fn window_rim(ctx: &egui::Context, resp: &Response, radius: f32) {
++    super::shell::specular_rim(&ctx.layer_painter(resp.layer_id), resp.rect, radius, super::shell::outline(), 1.0);
++}
++
++/// The size a card is at while it pops open, from 0.86 up past 1 and back. For a card
++/// that shares its layer with a scrim, where `bloom` would shrink the scrim too.
++pub fn pop_scale(ctx: &egui::Context, id: egui::Id) -> f32 {
++    let frame = ctx.cumulative_frame_nr();
++    let now = ctx.input(|i| i.time);
++    let (start, seen) = ctx.data(|d| d.get_temp::<(f64, u64)>(id)).unwrap_or((now, frame));
++    let start = if frame.saturating_sub(seen) > 2 { now } else { start };
++    ctx.data_mut(|d| d.insert_temp(id, (start, frame)));
++    let u = ((now - start) / 0.4).clamp(0.0, 1.0) as f32;
++    if u >= 1.0 {
++        return 1.0;
++    }
++    ctx.request_repaint();
++    0.86 + 0.14 * (1.0 + 2.7 * (u - 1.0).powi(3) + 1.7 * (u - 1.0).powi(2))
 +}
 +
 +/// A menu or dialog grows out from `pivot` with a spring as it opens. Call every frame it
@@ -22430,7 +22473,7 @@ index f44bea1..7032d9c 100644
      resp
  }
  
-@@ -227,6 +395,7 @@ enum Mark {
+@@ -227,6 +417,7 @@ enum Mark {
  }
  
  fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height: f32) -> Response {
@@ -22438,7 +22481,7 @@ index f44bea1..7032d9c 100644
      let s = height / 38.0;
      // Laid out once; the colour is given when it's painted.
      let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(14.0 * s), Color32::PLACEHOLDER);
-@@ -239,8 +408,15 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -239,8 +430,15 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
      } else {
          (theme::glass(0.10 + 0.08 * h), theme::text())
      };
@@ -22456,7 +22499,7 @@ index f44bea1..7032d9c 100644
      let mut x = r.left() + 18.0 * s;
      if let Some(mark) = mark {
          // Sized by ink, not by box: Apple's triangle fills more of its square than the
-@@ -257,6 +433,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -257,6 +455,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
  
  /// Selectable chip (home moods, library tabs).
  pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
@@ -22464,7 +22507,7 @@ index f44bea1..7032d9c 100644
      let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(13.5), Color32::PLACEHOLDER);
      let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + 28.0, 34.0), Sense::click());
      let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
-@@ -274,7 +451,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
+@@ -274,7 +473,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
      };
      let off_fill = if style == ChipStyle::Outline { theme::glass(0.04 * h) } else { theme::glass(0.09 + 0.06 * h) };
      let fill = theme::lerp_color(off_fill, on_fill, s);
@@ -22477,7 +22520,7 @@ index f44bea1..7032d9c 100644
      if style == ChipStyle::Outline {
          ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::glass(0.3 * (1.0 - s))), egui::StrokeKind::Inside);
      }
-@@ -371,6 +552,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
+@@ -371,6 +574,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
      paint_remote(ui, &url, rect, radius, uv, Color32::WHITE);
  }
  
@@ -22517,7 +22560,7 @@ index f44bea1..7032d9c 100644
  /// Paint the cover cropped to fill `rect` (any aspect), tinted, for full-bleed backdrops.
  pub fn paint_cover_fill(ui: &Ui, rect: Rect, thumbs: &[Thumb], tint: Color32) {
      let ppp = ui.ctx().pixels_per_point();
-@@ -604,6 +818,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
+@@ -604,6 +840,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
  /// [`card`] at a shape other than the square sleeve. Motion only plays on a square
  /// tile: a sleeve is cut from square art.
  pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool, acts: &mut Vec<Action>, sprite: Option<&MotionSprite>) {
@@ -22537,7 +22580,7 @@ index f44bea1..7032d9c 100644
      let art_h = width * shape.aspect();
      let (rect, resp) = ui.allocate_exact_size(vec2(width, shape.height(width)), Sense::click());
      if !ui.is_rect_visible(rect) {
-@@ -614,7 +841,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -614,7 +863,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      // card must stay "hovered" while the pointer is on it or the button would vanish.
      // Its own menu holding the tile open, the way the site keeps the mark lit while its
      // menu is up.
@@ -22546,7 +22589,7 @@ index f44bea1..7032d9c 100644
      let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.contains_pointer() || menu_up, 0.22);
      let img = Rect::from_min_size(rect.min, vec2(width, art_h));
      let radius = if c.round {
-@@ -623,9 +850,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -623,9 +872,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          theme::card_radius().min(art_h / 2.0).min(width / 2.0)
      };
      if shape == Shape::Square {
@@ -22558,7 +22601,7 @@ index f44bea1..7032d9c 100644
      }
      // The motion sleeve plays over the still, under the hover shade and play button.
      if let Some(s) = sprite {
-@@ -646,33 +873,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -646,33 +895,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      let rise = 6.0 * (1.0 - h);
      let poster = shape == Shape::Poster;
      let edge = inset + disc / 2.0;
@@ -22618,7 +22661,7 @@ index f44bea1..7032d9c 100644
          }
      }
      let tcolor = theme::text();
-@@ -692,11 +935,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -692,11 +957,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          linked_text(ui, pos2(rect.left(), sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::text_dim(), width, acts);
      }
      // The site carries no options mark in the caption: the one over the artwork is the menu.
@@ -22635,7 +22678,7 @@ index f44bea1..7032d9c 100644
  
      if play_hit {
          match &c.target {
-@@ -704,7 +948,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -704,7 +970,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
              Target::Song(t) => acts.push(Action::Radio(t.clone())),
              t => acts.push(Action::PlayCollection(t.clone(), false)),
          }
@@ -22644,7 +22687,7 @@ index f44bea1..7032d9c 100644
          acts.push(Action::Open(c.target.clone()));
      }
  }
-@@ -724,6 +968,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -724,6 +990,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
              if menu_action(ui, None, "Open") {
                  acts.push(Action::Open(t.clone()));
              }
@@ -22671,7 +22714,7 @@ index f44bea1..7032d9c 100644
              ui.separator();
              if menu_action(ui, None, "Copy link") {
                  acts.push(Action::Share(t.clone()));
-@@ -736,6 +1000,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -736,6 +1022,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
  pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Response {
      let response = named(ui.interact(rect, id, Sense::click()), label)
          .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -22683,7 +22726,7 @@ index f44bea1..7032d9c 100644
      if response.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
          ui.painter().rect_filled(rect, 7.0, theme::glass(0.16));
      }
-@@ -745,10 +1014,23 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
+@@ -745,10 +1036,23 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
  }
  
  fn menu_row(ui: &mut Ui, label: &str, draw: impl FnOnce(&Ui, Pos2, Color32)) -> bool {
@@ -22708,7 +22751,7 @@ index f44bea1..7032d9c 100644
      }
      let color = if response.hovered() { theme::text() } else { theme::text_dim() };
      draw(ui, pos2(rect.right() - 19.0, rect.center().y), color);
-@@ -857,14 +1139,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
+@@ -857,14 +1161,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
          (false, false) => (egui::RectAlign::TOP_START, above),
          (false, true) => (egui::RectAlign::TOP_END, above),
      };
@@ -22746,7 +22789,7 @@ index f44bea1..7032d9c 100644
  pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<&(String, Option<String>)>, queue_move: Option<(usize, bool, bool)>, acts: &mut Vec<Action>) {
      ui.set_width(MENU_W);
      ui.add_space(3.0);
-@@ -1201,7 +1504,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
+@@ -1201,7 +1526,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
          (sub, _) => sub,
      };
      let title_y = if sub.is_some() { cy - 18.0 } else { cy - 9.0 };
