@@ -7541,10 +7541,10 @@ index 00222bc..2787b9c 100644
              }
 diff --git a/src/i18n.rs b/src/i18n.rs
 new file mode 100644
-index 0000000..5831960
+index 0000000..8128cff
 --- /dev/null
 +++ b/src/i18n.rs
-@@ -0,0 +1,363 @@
+@@ -0,0 +1,370 @@
 +//! The app's language. UI text stays English in the code; the drawing helpers pass it
 +//! through `t`, which swaps in Indonesian. Text without an entry stays English.
 +
@@ -7598,6 +7598,13 @@ index 0000000..5831960
 +}
 +
 +const TABLE: &[(&str, &str)] = &[
++    ("Name, photo and sign in", "Nama, foto, dan masuk"),
++    ("Name on Home", "Nama di Beranda"),
++    ("What Home greets you with.", "Nama yang disapa Beranda."),
++    ("Profile photo", "Foto profil"),
++    ("Your account's own picture, unless you choose one here.", "Gambar milik akunmu, kecuali kamu memilih sendiri di sini."),
++    ("Account photo", "Foto akun"),
++    ("Go back to the picture your account has.", "Kembali ke gambar milik akunmu."),
 +    ("Outline, mode and language", "Outline, mode, dan bahasa"),
 +    ("Show what you're playing", "Tampilkan lagu yang diputar"),
 +    ("Customize your card", "Atur kartumu"),
@@ -11278,7 +11285,7 @@ index 0000000..65e02cc
 +}
 diff --git a/src/ui/fx.rs b/src/ui/fx.rs
 new file mode 100644
-index 0000000..905bccf
+index 0000000..f49eb1f
 --- /dev/null
 +++ b/src/ui/fx.rs
 @@ -0,0 +1,649 @@
@@ -11903,9 +11910,9 @@ index 0000000..905bccf
 +    let grown = 36.0 + 3.0 * glow;
 +    avatar(app, ui, Rect::from_center_size(rect.center(), vec2(grown, grown)));
 +    if resp.clicked() {
-+        // Lands on the Account group, which stands first on Settings' home: from inside a
-+        // group (or a search, or Listen together) it leaves that behind.
-+        app.settings_group = None;
++        // Lands on the Account group's page: from inside another group (or a search, or
++        // Listen together) it leaves that behind.
++        app.settings_group = Some("Account".to_owned());
 +        app.settings_search.clear();
 +        app.jam_open = false;
 +        ui.ctx().data_mut(|d| d.insert_temp(Id::new("settings-to-top"), true));
@@ -13605,7 +13612,7 @@ index a3a7519..a11289b 100644
                      Ok(()) => return Self(path),
                      Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
 diff --git a/src/ui/mini.rs b/src/ui/mini.rs
-index 249fb6f..08bea01 100644
+index 249fb6f..41dcc26 100644
 --- a/src/ui/mini.rs
 +++ b/src/ui/mini.rs
 @@ -1,6 +1,6 @@
@@ -13633,7 +13640,42 @@ index 249fb6f..08bea01 100644
      pub fn target(&self) -> bool {
          self.wanted.unwrap_or_else(|| self.active())
      }
-@@ -697,6 +698,9 @@ fn marks(app: &mut App, ui: &mut Ui, col: Rect, track: &Option<crate::model::Tra
+@@ -355,8 +356,12 @@ impl Mini {
+         if self.limits_scale.is_some_and(|s| s != ctx.pixels_per_point()) && self.switch.is_none() {
+             self.limits(ctx, self.on);
+         }
+-        if self.restored_max.is_some() && self.switch.is_none() && ctx.input(|i| i.viewport().maximized == Some(false)) {
++        if self.switch.is_none()
++            && let Some(p) = self.restored_max
++            && ctx.input(|i| i.viewport().maximized == Some(false))
++        {
+             self.restored_max = None;
++            self.restore_down(ctx, p);
+         }
+         // The strip keeps the level its pin asks for; the full window never stays on top.
+         self.apply_level(ctx);
+@@ -417,6 +422,20 @@ impl Mini {
+         }
+     }
+ 
++    /// The full window came back from the strip maximized, so the system remembers the strip's
++    /// size (the window's size when it was maximized) as the one to restore down to: restoring
++    /// it would leave the full window the strip's size. Put it back as it really was.
++    fn restore_down(&mut self, ctx: &egui::Context, p: Place) {
++        let frame = frame_size(ctx);
++        let scale = ctx.input(|i| i.viewport().native_pixels_per_point);
++        // Another monitor's scale makes points another size: then only the size is put back.
++        if scale.is_none_or(|s| (s - p.scale).abs() < 0.01) && self.visible(p, frame) {
++            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(p.x, p.y) / ctx.pixels_per_point()));
++        }
++        ctx.send_viewport_cmd(ViewportCommand::InnerSize(p.size_at(ctx.zoom_factor())));
++        ctx.request_repaint();
++    }
++
+     /// Whether a place is (at least partly) on a connected monitor. Test runs live off-screen.
+     fn visible(&self, p: Place, frame: Vec2) -> bool {
+         // Its top middle, where it can be grabbed: a sliver on screen isn't enough.
+@@ -697,6 +716,9 @@ fn marks(app: &mut App, ui: &mut Ui, col: Rect, track: &Option<crate::model::Tra
          glyphs::draw(ui, s.rect.center(), size, glyphs::STAR_FILLED, theme::with_alpha(app.accent_color(), pop));
      }
      if s.clicked() {
@@ -13643,7 +13685,7 @@ index 249fb6f..08bea01 100644
          app.actions.push(Action::Like(t.clone(), !liked));
      }
      let m = disc(ui, pos2(right - MARK / 2.0, cy), "menu", "Song options");
-@@ -744,7 +748,7 @@ fn seek_state(app: &App, track: Option<&crate::model::Track>) -> (f32, f32, bool
+@@ -744,7 +766,7 @@ fn seek_state(app: &App, track: Option<&crate::model::Track>) -> (f32, f32, bool
  /// asks the player to move.
  fn seek_slider(app: &mut App, ui: &mut Ui, l: f32, r: f32, cy: f32, total: f32, smooth: f32, held: bool) {
      let ctx = ui.ctx().clone();
@@ -13652,7 +13694,7 @@ index 249fb6f..08bea01 100644
      let hit = Rect::from_min_max(pos2(l, cy - 10.0), pos2(r, cy + 10.0));
      let resp = ui.interact(hit, ui.scope_id().with("mini-seek"), if held { Sense::hover() } else { Sense::click_and_drag() });
      let live = total > 0.0 && !held;
-@@ -753,30 +757,20 @@ fn seek_slider(app: &mut App, ui: &mut Ui, l: f32, r: f32, cy: f32, total: f32,
+@@ -753,30 +775,20 @@ fn seek_slider(app: &mut App, ui: &mut Ui, l: f32, r: f32, cy: f32, total: f32,
      let h = theme::anim_bool(&ctx, "mini-seek-h", live && (resp.hovered() || resp.dragged()), 0.15);
      let thick = 5.0 + 2.0 * h;
      let line = Rect::from_min_max(pos2(l, cy - thick / 2.0), pos2(r, cy + thick / 2.0));
@@ -13689,7 +13731,7 @@ index 249fb6f..08bea01 100644
      let ink = theme::with_alpha(Color32::WHITE, 0.75);
      let font = theme::regular(11.5);
      text_at(ui, pos2(l, y - 7.5), &fmt_time(pos as u32), font.clone(), ink, 90.0);
-@@ -811,13 +805,13 @@ fn transport(app: &mut App, ui: &mut Ui, col: Rect, track: &Option<crate::model:
+@@ -811,13 +823,13 @@ fn transport(app: &mut App, ui: &mut Ui, col: Rect, track: &Option<crate::model:
      let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.12);
      let on = theme::anim_bool(&ctx, "mini-shuffle", app.queue.shuffled, 0.2);
      let tint = super::nowplaying::lit_mark(app, on, ink(h));
@@ -13705,7 +13747,7 @@ index 249fb6f..08bea01 100644
      if r.clicked() && enabled {
          app.prev();
      }
-@@ -825,6 +819,7 @@ fn transport(app: &mut App, ui: &mut Ui, col: Rect, track: &Option<crate::model:
+@@ -825,6 +837,7 @@ fn transport(app: &mut App, ui: &mut Ui, col: Rect, track: &Option<crate::model:
      let r = btn(ui, x(0.50), 19.0, "play", if playing { "Pause" } else { "Play" });
      let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
      let c = r.rect.center();
@@ -13713,7 +13755,7 @@ index 249fb6f..08bea01 100644
      let morph = theme::anim_bool(&ctx, "mini-play-morph", playing || app.buffering, 0.18);
      let fg = ink(0.55 + 0.45 * h);
      if app.buffering {
-@@ -833,17 +828,17 @@ fn transport(app: &mut App, ui: &mut Ui, col: Rect, track: &Option<crate::model:
+@@ -833,17 +846,17 @@ fn transport(app: &mut App, ui: &mut Ui, col: Rect, track: &Option<crate::model:
          ui.painter().add(egui::Shape::Path(egui::epaint::PathShape::line(pts, egui::epaint::PathStroke::new(2.0, fg))));
          ctx.request_repaint_after(Duration::from_millis(33));
      } else if morph < 1.0 {
@@ -13734,7 +13776,7 @@ index 249fb6f..08bea01 100644
      if r.clicked() && enabled {
          app.next();
      }
-@@ -856,7 +851,7 @@ fn transport(app: &mut App, ui: &mut Ui, col: Rect, track: &Option<crate::model:
+@@ -856,7 +869,7 @@ fn transport(app: &mut App, ui: &mut Ui, col: Rect, track: &Option<crate::model:
      let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.12);
      let ron = theme::anim_bool(&ctx, "mini-repeat", on, 0.2);
      let tint = super::nowplaying::lit_mark(app, ron, ink(h));
@@ -13743,7 +13785,7 @@ index 249fb6f..08bea01 100644
      if r.clicked() {
          app.queue.repeat = match app.queue.repeat {
              Repeat::Off => Repeat::All,
-@@ -905,9 +900,7 @@ fn chrome(app: &mut App, ui: &mut Ui, r: Rect, col: Rect, cap_r: f32, cap_w: f32
+@@ -905,9 +918,7 @@ fn chrome(app: &mut App, ui: &mut Ui, r: Rect, col: Rect, cap_r: f32, cap_w: f32
          let sh = theme::anim_bool(&ctx, sresp.id.with("h"), sresp.hovered() || sresp.dragged(), 0.12);
          sresp.widget_info(|| egui::WidgetInfo::slider(true, vol as f64, "Volume"));
          ui.painter().rect_filled(t, 2.5, theme::with_alpha(Color32::WHITE, 0.28));
@@ -13754,7 +13796,7 @@ index 249fb6f..08bea01 100644
          if let Some(p) = sresp.interact_pointer_pos()
              && (sresp.clicked() || sresp.dragged())
          {
-@@ -972,7 +965,8 @@ fn chrome(app: &mut App, ui: &mut Ui, r: Rect, col: Rect, cap_r: f32, cap_w: f32
+@@ -972,7 +983,8 @@ fn chrome(app: &mut App, ui: &mut Ui, r: Rect, col: Rect, cap_r: f32, cap_w: f32
      if custom {
          i = 1;
      }
@@ -17590,7 +17632,7 @@ index 0000000..f8de30e
 +    wide(ui, crate::i18n::t("Start listening"), true)
 +}
 diff --git a/src/ui/pages.rs b/src/ui/pages.rs
-index 899a3c7..4e436f4 100644
+index 899a3c7..74ad872 100644
 --- a/src/ui/pages.rs
 +++ b/src/ui/pages.rs
 @@ -7,6 +7,7 @@ use egui::{Align2, Color32, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
@@ -18161,7 +18203,7 @@ index 899a3c7..4e436f4 100644
  }
  
  /// Called by every row of Settings, `setting_row` and the hand-drawn ones alike: whether
-@@ -2711,42 +3011,125 @@ fn settings_group_shown(ui: &Ui) -> bool {
+@@ -2711,42 +3011,126 @@ fn settings_group_shown(ui: &Ui) -> bool {
  pub(super) fn settings_row_shown(ui: &mut Ui, title: &str, desc: &str) -> bool {
      let s = search_of(ui);
      if s.words.is_empty() {
@@ -18192,6 +18234,7 @@ index 899a3c7..4e436f4 100644
 +/// Settings' groups in the order its home lists them: the name each is drawn under, and the
 +/// line beneath it on its tile.
 +const SETTINGS_GROUPS: &[(&str, &str)] = &[
++    ("Account", "Name, photo and sign in"),
 +    ("Appearance", "Outline, mode and language"),
 +    ("Discord", "Show what you're playing"),
 +    ("Discord card", "Customize your card"),
@@ -18314,7 +18357,7 @@ index 899a3c7..4e436f4 100644
  }
  
  fn settings_body(app: &mut App, ui: &mut Ui) {
-@@ -2759,23 +3142,403 @@ fn settings_body(app: &mut App, ui: &mut Ui) {
+@@ -2759,23 +3143,383 @@ fn settings_body(app: &mut App, ui: &mut Ui) {
          ui.add_space(40.0);
          return;
      }
@@ -18335,9 +18378,7 @@ index 899a3c7..4e436f4 100644
 +        // One group's page.
 +        settings_group_page(app, ui, &group);
 +    } else {
-+        // Home: Account and the listener's card stay where they have always been, and a tile
-+        // for each group follows.
-+        settings_account(app, ui);
++        // Home: the listener's card on top, then a tile for each group (Account is the first).
 +        settings_profile(app, ui);
 +        settings_tiles(app, ui);
 +    }
@@ -18379,6 +18420,7 @@ index 899a3c7..4e436f4 100644
 +/// out for the functions that draw more than one).
 +fn settings_group_page(app: &mut App, ui: &mut Ui, group: &str) {
 +    match group {
++        "Account" => settings_account(app, ui),
 +        "Appearance" => settings_appearance(app, ui),
 +        "Discord" | "Discord card" | "Last.fm" => settings_connections(app, ui),
 +        "Downloads" => settings_downloads(ui),
@@ -18544,25 +18586,6 @@ index 899a3c7..4e436f4 100644
 +                widgets::text_at(ui, pos2(r.left() + 14.0, r.top() + if i < 3 { 12.0 } else { 17.0 }), value, font, theme::text(), tw - 28.0);
 +                ui.painter().text(pos2(r.left() + 14.0, r.bottom() - 13.0), Align2::LEFT_CENTER, label, theme::semibold(12.0), theme::text_dim());
 +            }
-+            ui.add_space(16.0);
-+            // The name Home greets.
-+            ui.horizontal(|ui| {
-+                ui.label(RichText::new("Name on Home").font(theme::semibold(13.5)).color(theme::text_dim()));
-+                ui.add_space(6.0);
-+                settings_field(ui, &mut app.display_name, "Your name", 24);
-+            });
-+            ui.add_space(10.0);
-+            // The portrait: the account's own picture unless one is chosen here.
-+            ui.horizontal(|ui| {
-+                ui.label(RichText::new("Profile photo").font(theme::semibold(13.5)).color(theme::text_dim()));
-+                ui.add_space(6.0);
-+                if widgets::pill(ui, "Choose photo", Some(icon::UPLOAD), false).clicked() {
-+                    super::fx::pick_photo(app.backend.data_dir());
-+                }
-+                if super::fx::has_photo(app.backend.data_dir()) && widgets::pill(ui, "Use account photo", None, false).clicked() {
-+                    super::fx::clear_photo(app.backend.data_dir());
-+                }
-+            });
 +        });
 +    if style == 1 || style == 2 {
 +        let radius = crate::preset::active().app.panel_radius.clamp(0.0, 32.0);
@@ -18731,16 +18754,37 @@ index 899a3c7..4e436f4 100644
  }
  
  /// The box above Settings: what's typed in it leaves only the sections and rows that say
-@@ -2829,7 +3592,7 @@ fn settings_account(app: &mut App, ui: &mut Ui) {
+@@ -2828,8 +3572,28 @@ fn settings_account(app: &mut App, ui: &mut Ui) {
+         app.backend.request(crate::backend::Req::Channels);
      }
      settings_card(ui, |ui| {
++        // The name Home greets and the portrait, which used to sit on the listener's card.
++        setting_row(ui, "Name on Home", Some("What Home greets you with."), |ui| {
++            settings_field(ui, &mut app.display_name, "Your name", 24);
++        });
++        divider(ui);
++        // The portrait: the account's own picture unless one is chosen here.
++        setting_row(ui, "Profile photo", Some("Your account's own picture, unless you choose one here."), |ui| {
++            if pill(ui, "Choose photo", Some(icon::UPLOAD), false).clicked() {
++                super::fx::pick_photo(app.backend.data_dir());
++            }
++        });
++        if super::fx::has_photo(app.backend.data_dir()) {
++            divider(ui);
++            setting_row(ui, "Account photo", Some("Go back to the picture your account has."), |ui| {
++                if pill(ui, "Use account photo", None, false).clicked() {
++                    super::fx::clear_photo(app.backend.data_dir());
++                }
++            });
++        }
++        divider(ui);
          if app.logged_in {
 -            let name = app.account_name.clone().unwrap_or_else(|| "YouTube Music".to_owned());
 +            let name = app.account_name.clone().unwrap_or_else(|| "Seven".to_owned());
              setting_row(ui, &name, Some("Signed in with Google. Your home feed, library and likes come from this account. Saved encrypted in Windows Credential Manager."), |ui| {
                  sign_out = pill(ui, "Sign out", Some(icon::LOG_OUT), false).clicked();
              });
-@@ -2884,10 +3647,10 @@ fn channel_picker(app: &mut App, ui: &mut Ui) {
+@@ -2884,10 +3648,10 @@ fn channel_picker(app: &mut App, ui: &mut Ui) {
      let switching = app.switching_to.is_some();
      let btn = dropdown_button(ui, if switching { "Switching…" } else { &shown }, 220.0, "Channel");
      let mut pick = None;
@@ -18753,7 +18797,7 @@ index 899a3c7..4e436f4 100644
              ui.add_space(4.0);
              for c in list {
                  if option_row(ui, &label(c), c.page_id == *current).clicked() {
-@@ -2912,7 +3675,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
+@@ -2912,7 +3676,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.autoplay, "Autoplay");
          });
          divider(ui);
@@ -18762,7 +18806,7 @@ index 899a3c7..4e436f4 100644
              if toggle(ui, &mut app.normalize, "Volume normalization").changed() {
                  app.audio.set_normalize(app.normalize);
              }
-@@ -2923,8 +3686,14 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
+@@ -2923,8 +3687,14 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
                  app.audio.set_log_volume(app.log_volume);
              }
          });
@@ -18778,7 +18822,7 @@ index 899a3c7..4e436f4 100644
              toggle(ui, &mut app.play_songs, "Play songs, not music videos");
          });
          divider(ui);
-@@ -2936,7 +3705,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
+@@ -2936,7 +3706,7 @@ fn settings_playback(app: &mut App, ui: &mut Ui) {
              }
          });
          divider(ui);
@@ -18787,7 +18831,7 @@ index 899a3c7..4e436f4 100644
              output_device_picker(app, ui);
          });
          divider(ui);
-@@ -2999,7 +3768,7 @@ fn settings_equalizer(app: &mut App, ui: &mut Ui) {
+@@ -2999,7 +3769,7 @@ fn settings_equalizer(app: &mut App, ui: &mut Ui) {
      section_label(ui, "Equalizer", None);
      ui.add_space(4.0);
      settings_card(ui, |ui| {
@@ -18796,7 +18840,7 @@ index 899a3c7..4e436f4 100644
              if toggle(ui, &mut app.eq_on, "Equalizer").changed() {
                  app.set_eq();
              }
-@@ -3009,7 +3778,7 @@ fn settings_equalizer(app: &mut App, ui: &mut Ui) {
+@@ -3009,7 +3779,7 @@ fn settings_equalizer(app: &mut App, ui: &mut Ui) {
              setting_row(ui, "Preset", None, |ui| {
                  let btn = dropdown_button(ui, eq::preset_name(&app.eq_gains).unwrap_or("Custom"), 180.0, "Equalizer preset");
                  let mut pick = None;
@@ -18805,7 +18849,7 @@ index 899a3c7..4e436f4 100644
                      ui.set_width(200.0);
                      ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                      ui.add_space(4.0);
-@@ -3102,8 +3871,7 @@ fn eq_bands(ui: &mut Ui, gains: &mut crate::audio::eq::Gains) -> bool {
+@@ -3102,8 +3872,7 @@ fn eq_bands(ui: &mut Ui, gains: &mut crate::audio::eq::Gains) -> bool {
          p.rect_filled(track, 2.0, theme::glass(0.15 * fade));
          let knob = pos2(x, y_of(value));
          p.rect_filled(Rect::from_two_pos(pos2(x - 2.0, mid), pos2(x + 2.0, knob.y)), 2.0, theme::with_alpha(accent, fade));
@@ -18815,7 +18859,7 @@ index 899a3c7..4e436f4 100644
          if h > 0.0 {
              let text = match value {
                  0.0 => "0 dB".to_owned(),
-@@ -3271,10 +4039,10 @@ fn settings_lyrics(app: &mut App, ui: &mut Ui) {
+@@ -3271,10 +4040,10 @@ fn settings_lyrics(app: &mut App, ui: &mut Ui) {
              let current = super::lyric_prefs::LANGUAGES.iter().find(|(c, _)| *c == app.lyric_prefs.target).map_or(app.lyric_prefs.target.as_str(), |(_, n)| n);
              let btn = dropdown_button(ui, current, 200.0, "Translate into");
              let just_opened = btn.clicked();
@@ -18828,7 +18872,7 @@ index 899a3c7..4e436f4 100644
                      ui.add_space(4.0);
                      for (code, name) in super::lyric_prefs::LANGUAGES {
                          let on = app.lyric_prefs.target == *code;
-@@ -3386,6 +4154,70 @@ fn settings_artists(app: &mut App, ui: &mut Ui) {
+@@ -3386,6 +4155,70 @@ fn settings_artists(app: &mut App, ui: &mut Ui) {
  }
  
  /// Settings › Appearance.
@@ -18899,7 +18943,7 @@ index 899a3c7..4e436f4 100644
  fn settings_appearance(app: &mut App, ui: &mut Ui) {
      section_label(ui, "Appearance", None);
      settings_card(ui, |ui| {
-@@ -3397,7 +4229,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3397,7 +4230,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
          let mut pick = None;
          setting_row(ui, "Mode", Some(desc), |ui| {
              let btn = dropdown_button(ui, app.appearance.label(), 160.0, "Mode");
@@ -18908,7 +18952,7 @@ index 899a3c7..4e436f4 100644
                  ui.set_width(160.0);
                  ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                  ui.add_space(4.0);
-@@ -3418,6 +4250,97 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3418,6 +4251,97 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.page_blobs, "Blobs on pages");
          });
          divider(ui);
@@ -19006,7 +19050,7 @@ index 899a3c7..4e436f4 100644
          setting_row(ui, "Colour icons to the song", Some("The marks — play, shuffle, repeat, the progress bar — take the sleeve's colour. Off keeps the app's own."), |ui| {
              toggle(ui, &mut app.icon_tint, "Colour icons to the song");
          });
-@@ -3426,10 +4349,6 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3426,10 +4350,6 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.disable_blur, "Power saver / Disable background blur");
          });
          divider(ui);
@@ -19017,7 +19061,7 @@ index 899a3c7..4e436f4 100644
          setting_row(ui, "Font", Some("For the whole app and the lyrics. Any font installed on this PC works, e.g. one made for your language."), |ui| {
              if let Some(name) = font_picker(ui) {
                  theme::set_font_choice(&name);
-@@ -3456,7 +4375,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3456,7 +4376,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
  fn settings_player(app: &mut App, ui: &mut Ui) {
      section_label(ui, "Player appearance", None);
      settings_card(ui, |ui| {
@@ -19026,7 +19070,7 @@ index 899a3c7..4e436f4 100644
              toggle(ui, &mut app.video_hd, "HD music videos");
          });
          divider(ui);
-@@ -3491,6 +4410,14 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
+@@ -3491,6 +4411,14 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.anim_bg, "Animated background");
          });
          divider(ui);
@@ -19041,7 +19085,7 @@ index 899a3c7..4e436f4 100644
          setting_row(ui, "Pulse with the music", Some("The background swells with the beat."), |ui| {
              toggle(ui, &mut app.reactive_bg, "Pulse with the music");
          });
-@@ -3499,7 +4426,6 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
+@@ -3499,7 +4427,6 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.show_nerd_stats, "Stats for nerds");
          });
      });
@@ -19049,7 +19093,7 @@ index 899a3c7..4e436f4 100644
  }
  
  /// Settings › Window.
-@@ -3511,8 +4437,43 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
+@@ -3511,8 +4438,43 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.close_to_tray, "Close to tray");
          });
          divider(ui);
@@ -19095,7 +19139,7 @@ index 899a3c7..4e436f4 100644
          });
          divider(ui);
          let api = crate::renderer::api_name();
-@@ -3540,6 +4501,123 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
+@@ -3540,6 +4502,123 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
              }
          }
      });
@@ -19219,7 +19263,7 @@ index 899a3c7..4e436f4 100644
  }
  
  /// Settings › Connections.
-@@ -3579,7 +4657,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
+@@ -3579,7 +4658,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
                  divider(ui);
                  setting_row(ui, "Activity", Some("The verb shown above the card."), |ui| {
                      let btn = dropdown_button(ui, app.discord_prefs.activity.label(), 220.0, "Activity");
@@ -19228,7 +19272,7 @@ index 899a3c7..4e436f4 100644
                          ui.set_width(220.0);
                          ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                          ui.add_space(4.0);
-@@ -3593,8 +4671,8 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
+@@ -3593,8 +4672,8 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
                      });
                  });
                  divider(ui);
@@ -19239,7 +19283,7 @@ index 899a3c7..4e436f4 100644
                  });
              }
          });
-@@ -3609,7 +4687,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
+@@ -3609,7 +4688,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
          let busy = app.lastfm_busy.load(Ordering::Relaxed);
          let desc = match &app.lastfm_user {
              Some(name) => format!("Scrobbling what you play to {name}'s profile."),
@@ -19248,7 +19292,7 @@ index 899a3c7..4e436f4 100644
              None => "Scrobble what you play to your Last.fm profile.".to_owned(),
          };
          let (mut connect, mut disconnect) = (false, false);
-@@ -3722,9 +4800,9 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3722,9 +4801,9 @@ fn network(app: &mut App, ui: &mut Ui) {
      use crate::proxy::{self, Setting};
      let same = |a: &Setting, b: &Setting| std::mem::discriminant(a) == std::mem::discriminant(b);
      let mut pick = None;
@@ -19260,7 +19304,7 @@ index 899a3c7..4e436f4 100644
              ui.set_width(220.0);
              ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
              ui.add_space(4.0);
-@@ -3754,7 +4832,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3754,7 +4833,7 @@ fn network(app: &mut App, ui: &mut Ui) {
              divider(ui);
              let desc = match proxy::system() {
                  Some(p) => format!("Windows is set to use {}.", proxy::redact(&p)),
@@ -19269,7 +19313,7 @@ index 899a3c7..4e436f4 100644
              };
              setting_row(ui, "Windows proxy", Some(&desc), |_| {});
          }
-@@ -3793,7 +4871,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3793,7 +4872,7 @@ fn network(app: &mut App, ui: &mut Ui) {
      let desc = match &result {
          Some(Some((_, msg))) => msg.clone(),
          Some(None) => "Checking…".to_owned(),
@@ -19278,7 +19322,7 @@ index 899a3c7..4e436f4 100644
      };
      setting_row(ui, "Test connection", Some(&desc), |ui| {
          if matches!(result, Some(None)) {
-@@ -3807,7 +4885,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3807,7 +4886,7 @@ fn network(app: &mut App, ui: &mut Ui) {
              *slot.lock().unwrap() = Some(None);
              app.backend.spawn(async move {
                  let out = match proxy::test(&s).await {
@@ -19287,7 +19331,7 @@ index 899a3c7..4e436f4 100644
                      Err(e) => (false, format!("Didn't connect: {e:#}")),
                  };
                  *slot.lock().unwrap() = Some(Some(out));
-@@ -3841,10 +4919,10 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
+@@ -3841,10 +4920,10 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
      let btn = dropdown_button(ui, if current.is_empty() { "Theme's font" } else { &current }, 220.0, "Font");
      let just_opened = btn.clicked();
      let mut picked = None;
@@ -19300,7 +19344,7 @@ index 899a3c7..4e436f4 100644
              ui.add_space(4.0);
              let mut row = |ui: &mut Ui, label: &str, value: &str| {
                  let on = current.eq_ignore_ascii_case(value);
-@@ -3889,43 +4967,64 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
+@@ -3889,43 +4968,64 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
  
  const SYSTEM_DEFAULT: &str = "Windows default";
  
@@ -19389,7 +19433,7 @@ index 899a3c7..4e436f4 100644
  }
  
  /// A dropdown's closed state: the chosen value and a chevron on a glass pill.
-@@ -3935,7 +5034,7 @@ pub(super) fn dropdown_button(ui: &mut Ui, value: &str, width: f32, name: &str)
+@@ -3935,7 +5035,7 @@ pub(super) fn dropdown_button(ui: &mut Ui, value: &str, width: f32, name: &str)
      let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
      let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || open, 0.12);
      ui.painter().rect_filled(rect, 10.0, theme::glass(0.08 + 0.05 * h));
@@ -19398,7 +19442,7 @@ index 899a3c7..4e436f4 100644
      let glyph = if open { theme::icon::CHEVRON_UP } else { theme::icon::CHEVRON_DOWN };
      widgets::icon_at(ui, pos2(rect.right() - 18.0, rect.center().y), glyph, 15.0, theme::lerp_color(theme::text_dim(), theme::text(), h));
      resp
-@@ -3950,7 +5049,7 @@ pub(super) fn option_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Resp
+@@ -3950,7 +5050,7 @@ pub(super) fn option_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Resp
          ui.painter().rect_filled(rect, 8.0, theme::glass(0.05 * selected as u8 as f32 + 0.08 * h));
      }
      let font = if selected { theme::semibold(14.0) } else { theme::regular(14.0) };
@@ -19407,7 +19451,7 @@ index 899a3c7..4e436f4 100644
      if selected {
          widgets::icon_at(ui, pos2(rect.right() - 16.0, rect.center().y), theme::icon::CHECK, 15.0, theme::text());
      }
-@@ -3972,34 +5071,82 @@ pub(super) fn thousands(n: u64) -> String {
+@@ -3972,34 +5072,82 @@ pub(super) fn thousands(n: u64) -> String {
  
  /// Small heading above a settings card, with an optional value on the right.
  pub(super) fn section_label(ui: &mut Ui, title: &str, value: Option<&str>) {
@@ -19497,7 +19541,7 @@ index 899a3c7..4e436f4 100644
  }
  
  pub(super) fn settings_card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
-@@ -4024,8 +5171,8 @@ pub(super) fn setting_row(ui: &mut Ui, title: &str, desc: Option<&str>, control:
+@@ -4024,8 +5172,8 @@ pub(super) fn setting_row(ui: &mut Ui, title: &str, desc: Option<&str>, control:
      }
      let w = ui.available_width();
      let text_w = (w - 230.0).max(200.0);
@@ -19508,7 +19552,7 @@ index 899a3c7..4e436f4 100644
      let text_h = title_g.size().y + desc_g.as_ref().map_or(0.0, |g| g.size().y + 3.0);
      let h = (text_h + 26.0).max(58.0);
      let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-@@ -4048,8 +5195,8 @@ pub(super) fn open_row(ui: &mut Ui, title: &str, desc: &str) -> bool {
+@@ -4048,8 +5196,8 @@ pub(super) fn open_row(ui: &mut Ui, title: &str, desc: &str) -> bool {
      }
      let w = ui.available_width();
      let text_w = (w - 230.0).max(200.0);
@@ -19519,7 +19563,7 @@ index 899a3c7..4e436f4 100644
      let text_h = title_g.size().y + desc_g.size().y + 3.0;
      let (rect, resp) = ui.allocate_exact_size(vec2(w, (text_h + 26.0).max(58.0)), Sense::click());
      let resp = named(resp, title).on_hover_cursor(egui::CursorIcon::PointingHand);
-@@ -4088,15 +5235,13 @@ pub(super) fn toggle_at(ui: &mut Ui, rect: Rect, on: bool, id: egui::Id, name: &
+@@ -4088,15 +5236,13 @@ pub(super) fn toggle_at(ui: &mut Ui, rect: Rect, on: bool, id: egui::Id, name: &
      let resp = ui.interact(rect, id, Sense::click());
      resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), on, name));
      let resp = resp.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -19538,7 +19582,7 @@ index 899a3c7..4e436f4 100644
      resp
  }
  
-@@ -4132,13 +5277,17 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
+@@ -4132,13 +5278,17 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
      let knob = pos2(egui::lerp(track.left()..=track.right(), t), track.center().y);
      ui.painter().rect_filled(track, 2.0, theme::glass(0.15));
      ui.painter().rect_filled(Rect::from_min_max(track.min, pos2(knob.x, track.max.y)), 2.0, accent);

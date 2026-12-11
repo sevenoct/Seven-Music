@@ -1,10 +1,11 @@
 ## Settings in groups
 
-- Settings now opens on Account and your card, as before, with one glass tile for each group underneath, one to a line: Appearance, Discord, Discord card, Last.fm and all the others.
+- Settings now opens on your card (songs played, minutes, liked songs, top artist), with one glass tile for each group underneath, one to a line, Account first: Appearance, Discord, Discord card, Last.fm and all the others.
 - Tap a tile to open that group on its own page. A liquid glass pill at the top left carries the group's name; tap it to go back to Settings.
 - The search box stays at the top of every page and still looks through all the groups at once. Clear it and you are back where you were.
 - The logo's tap opens About Seven, and the link under Appearance > Outline opens Dynamic island, each on its own page.
-- The profile picture at the top right always takes you to Account, even from inside a group.
+- Account is a group now: Name on Home, Profile photo, and signing in or out all live in it. The profile picture at the top right always opens it, even from inside another group.
+- Fixed: restoring the window down from maximized could leave it the size of the mini player when it had come back from the mini player maximized. It now returns to the size and place it had before.
 - Storage and Diagnostics now have their own marks beside their names.
 - Listen together opens straight from its tile, and its back pill now says Settings.
 - Fixed: Listen together could open empty when it was opened from a search.
