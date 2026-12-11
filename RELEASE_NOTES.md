@@ -1,3 +1,23 @@
+## Liquid glass windows
+
+- With Specular 26 or Specular 27, dialogs and the setup card are liquid glass: a see-through dark fill with the dimmed page showing behind it, a soft light along the top edge, a light under the pointer and the lit edge (no grey line). This covers Add to playlist, New and Edit playlist, Delete, About, Collaborate, Share lyrics, release notes, version history, keyboard shortcuts and the setup card. Default and No outline look as before.
+
+## Right click on the player bar
+
+- Right-click the song on the bottom player bar (its cover, title, artist, transport buttons, Up next, Lyrics, or any bare part of the bar) to open the same song menu as everywhere else: like, add to playlist, download, play next, add to queue, view queue, start radio, share and pin.
+- The three dots (More) on the bar open the same full menu instead of only "Add to favourites".
+- It acts on the song you are hearing. With nothing playing, the bar has no menu.
+
+## Liquid glass "Jump back in"
+
+- With Specular 26 or Specular 27, the "Jump back in" cards on Home are liquid glass too: the chosen lit edge, a light under the pointer, and a small springy dip that leans toward a held pointer. Default and No outline look as before.
+
+## Outline for new installs
+
+- A fresh install now starts on Specular 26 for the general outline, and the dynamic island starts on Default. Anyone who already chose an outline keeps it.
+- The setup's outline step now has three parts: the general outline, the dynamic island outline (each with a preview), and a "Follow the general outline" switch under them. While it is on, the island samples are greyed and show the general choice.
+- Choosing the general outline in setup no longer changes the island's. Everything stays changeable in Settings (Appearance > Outline and Settings > Dynamic island).
+
 ## Liquid glass controls
 
 - Switches: the knob swells into a clear lens while held.
