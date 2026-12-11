@@ -1,3 +1,13 @@
+## Liquid glass controls
+
+- Switches: the knob swells into a clear lens while held.
+- Buttons and chips have a glass edge and swell when pressed.
+- Menus: one highlight glides between rows.
+- Player buttons get a glass disc, and slider knobs become a lens while held.
+- Liquid motion: springy press, switches and menu highlight that stretch, menus and dialogs that pop open, a light under the pointer, held buttons that lean after it.
+- The sidebar pill has the same glass: outline, springy swell, a lens while held and a light under the pointer.
+- Glass edges follow Settings > Appearance > Outline.
+
 ## Language
 
 - New in Settings > Appearance: Language (English or Indonesia), also on the first setup screen. It starts from your computer's language.
