@@ -7541,10 +7541,10 @@ index 00222bc..2787b9c 100644
              }
 diff --git a/src/island.rs b/src/island.rs
 new file mode 100644
-index 0000000..3a53311
+index 0000000..51f3ebb
 --- /dev/null
 +++ b/src/island.rs
-@@ -0,0 +1,1760 @@
+@@ -0,0 +1,1723 @@
 +//! The dynamic island: a small pill at the top of the screen that shows what is playing
 +//! while Seven is minimized or in the tray, and grows into the player's controls under the
 +//! pointer. It is a window of its own, drawn here with the app's fonts, so it keeps working
@@ -7560,6 +7560,23 @@ index 0000000..3a53311
 +pub struct Cover {
 +    pub size: u32,
 +    pub rgba: Vec<u8>,
++}
++
++/// The menu as the player painted it: premultiplied RGBA, `w` by `h` pixels.
++pub struct MenuImage {
++    pub w: usize,
++    pub h: usize,
++    pub px: Vec<[u8; 4]>,
++}
++
++/// The player closed the menu.
++#[derive(Clone, Copy)]
++pub enum MenuDone {
++    Close,
++    /// "Hide dynamic island" was chosen.
++    Hide,
++    /// The choice is answered in Seven's window: bring it up.
++    Open,
 +}
 +
 +/// What the island shows: the player's state as of its last look.
@@ -7598,6 +7615,9 @@ index 0000000..3a53311
 +    pub next: Vec<(usize, String, String)>,
 +    /// Where the main window comes back to, for the opening animation.
 +    pub target: Option<[i32; 4]>,
++    /// The open menu's picture, and how it ended.
++    pub menu: Option<Arc<MenuImage>>,
++    pub menu_done: Option<MenuDone>,
 +}
 +
 +impl Default for State {
@@ -7625,6 +7645,8 @@ index 0000000..3a53311
 +            specular: 0,
 +            next: Vec::new(),
 +            target: None,
++            menu: None,
++            menu_done: None,
 +        }
 +    }
 +}
@@ -7647,24 +7669,12 @@ index 0000000..3a53311
 +    Jump(usize),
 +    /// Bring Seven's window back.
 +    Open,
-+    /// Something chosen in the island's menu (right-click, or its three dots).
-+    Menu(MenuCmd),
-+}
-+
-+/// The island's menu: what the song menu in the app offers, plus hiding the island itself.
-+#[derive(Clone, Copy, Debug, PartialEq)]
-+pub enum MenuCmd {
-+    Like,
-+    AddToPlaylist,
-+    Download,
-+    ShowInFolder,
-+    PlayNext,
-+    Enqueue,
-+    ViewQueue,
-+    Radio,
-+    Share,
-+    /// Take the island away until Seven has been in front and goes away again.
-+    Hide,
++    /// The menu was asked for (right-click, or the three dots), at this many pixels per point.
++    MenuOpen(f32),
++    /// The pointer on the menu, in its pixels (none: off it), and a press or release.
++    MenuPointer(Option<(f32, f32)>, Option<bool>),
++    /// The island let go of the menu.
++    MenuClose,
 +}
 +
 +struct Shared {
@@ -7769,12 +7779,12 @@ index 0000000..3a53311
 +    };
 +    use windows::core::w;
 +
-+    use super::{Cmd, Cover, MenuCmd, Shared, State, lock};
++    use super::{Cmd, Cover, MenuDone, MenuImage, Shared, State, lock};
 +    use crate::theme;
 +
 +    // Sizes are in points (96 dpi pixels); `ppp` turns them into the monitor's pixels.
 +    const WIN_W: f32 = 420.0;
-+    const WIN_H: f32 = 340.0;
++    const WIN_H: f32 = 660.0;
 +    const TOP: f32 = 8.0;
 +    const PILL: (f32, f32) = (250.0, 34.0);
 +    /// The card's width, and its height without the lyric line and the up-next list.
@@ -7783,12 +7793,6 @@ index 0000000..3a53311
 +    const ROW_H: f32 = 34.0;
 +    /// The notice that the island was hidden.
 +    const NOTICE: (f32, f32) = (330.0, 52.0);
-+    /// The menu: width, a row, a separator, the padding around the rows.
-+    const MENU_W: f32 = 208.0;
-+    const MENU_ROW: f32 = 26.0;
-+    const MENU_SEP: f32 = 7.0;
-+    const MENU_PAD: f32 = 5.0;
-+
 +    static DOWN: AtomicBool = AtomicBool::new(false);
 +    static PRESSED: AtomicBool = AtomicBool::new(false);
 +    static RELEASED: AtomicBool = AtomicBool::new(false);
@@ -7969,6 +7973,18 @@ index 0000000..3a53311
 +            p[1] = (rgb[1] * a + p[1] as f32 * inv + 0.5) as u8;
 +            p[2] = (rgb[0] * a + p[2] as f32 * inv + 0.5) as u8;
 +            p[3] = (255.0 * a + p[3] as f32 * inv + 0.5) as u8;
++        }
++
++        /// A premultiplied picture at a whole pixel.
++        fn picture(&mut self, img: &MenuImage, x: usize, y: usize, alpha: f32) {
++            for (i, px) in img.px.iter().enumerate() {
++                let a = f32::from(px[3]) / 255.0;
++                if a <= 0.0 {
++                    continue;
++                }
++                let rgb = [px[0], px[1], px[2]].map(|c| (f32::from(c) / a).min(255.0));
++                self.put(x + i % img.w, y + i / img.w, rgb, a * alpha);
++            }
 +        }
 +
 +        fn rrect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, rgb: Rgb, alpha: f32, clip: Clip) {
@@ -8191,6 +8207,9 @@ index 0000000..3a53311
 +    struct Text {
 +        fonts: Fonts,
 +        map: HashMap<(String, u32, u8), Arc<Galley>>,
++        /// Where in the atlas the glyphs copied so far sit. egui keeps one picture of a glyph
++        /// per sub-pixel position, so a known letter can still land in a new slot.
++        slots: std::collections::HashSet<[u16; 2]>,
 +        /// Every (character, size, weight) already rasterized into the atlas. A line made only
 +        /// of these (the clock's digits, a repeated word) cannot have changed the atlas.
 +        seen: std::collections::HashSet<(char, u32, u8)>,
@@ -8202,7 +8221,7 @@ index 0000000..3a53311
 +    impl Text {
 +        fn new(defs: FontDefinitions) -> Self {
 +            let options = egui::epaint::text::TextOptions { max_texture_side: 4096, ..Default::default() };
-+            Self { fonts: Fonts::new(options, defs), map: HashMap::new(), seen: Default::default(), size: [0, 0], alpha: Vec::new(), dirty: true }
++            Self { fonts: Fonts::new(options, defs), map: HashMap::new(), slots: Default::default(), seen: Default::default(), size: [0, 0], alpha: Vec::new(), dirty: true }
 +        }
 +
 +        fn font_for(px: f32, weight: u8) -> egui::FontId {
@@ -8250,17 +8269,15 @@ index 0000000..3a53311
 +            job.wrap.max_width = f32::INFINITY;
 +            job.wrap.max_rows = 1;
 +            let g = self.fonts.with_pixels_per_point(1.0).layout_job(job);
++            for uv in g.rows.iter().flat_map(|r| r.row.glyphs.iter()).map(|g| g.uv_rect) {
++                if !uv.is_nothing() && self.slots.insert(uv.min) {
++                    self.dirty = true;
++                }
++            }
 +            if self.map.len() > 300 {
 +                self.map.clear();
 +            }
 +            self.map.insert(key, g.clone());
-+            // Copying the whole atlas out is the costly part, and it only grows: do it when a
-+            // glyph is new, not for every new line. The clock makes a new line every second.
-+            let mut fresh = false;
-+            for c in text.chars() {
-+                fresh |= self.seen.insert((c, px.to_bits(), weight));
-+            }
-+            self.dirty |= fresh;
 +            g
 +        }
 +
@@ -8446,8 +8463,8 @@ index 0000000..3a53311
 +        Press(Hit),
 +        Seek,
 +        Vol,
-+        /// Pressed on this row of the open menu.
-+        Menu(usize),
++        /// Pressed on the open menu.
++        Menu,
 +    }
 +
 +    /// Where the menu was opened from; it keeps its place in the canvas.
@@ -8456,61 +8473,18 @@ index 0000000..3a53311
 +        ay: f32,
 +        /// Since when the pointer has been away from both the menu and the island.
 +        away: Option<Instant>,
-+    }
-+
-+    #[derive(Clone, Copy, PartialEq)]
-+    enum Row {
-+        Item(MenuCmd, char, &'static str),
-+        Sep,
-+    }
-+
-+    /// What the song menu in the app lists, in the same order, and last the island's own.
-+    fn menu_rows(st: &State) -> Vec<Row> {
-+        use crate::theme::icon;
-+        let mut rows = vec![Row::Item(MenuCmd::Hide, icon::X, "Hide dynamic island"), Row::Sep, Row::Item(MenuCmd::Like, icon::HEART, if st.liked { "Remove like" } else { "Like song" }), Row::Sep, Row::Item(MenuCmd::AddToPlaylist, icon::LIST_MUSIC, "Add to playlist")];
-+        rows.push(if st.downloaded { Row::Item(MenuCmd::ShowInFolder, icon::FOLDER_OPEN, "Show in folder") } else { Row::Item(MenuCmd::Download, icon::DOWNLOAD, "Download") });
-+        rows.extend([
-+            Row::Sep,
-+            Row::Item(MenuCmd::PlayNext, icon::LIST_PLUS, "Play next"),
-+            Row::Item(MenuCmd::Enqueue, icon::LIST_CHECKS, "Add to queue"),
-+            Row::Sep,
-+            Row::Item(MenuCmd::ViewQueue, icon::LIST_MUSIC, "View queue"),
-+            Row::Item(MenuCmd::Radio, icon::RADIO, "Start radio"),
-+            Row::Sep,
-+            Row::Item(MenuCmd::Share, icon::UPLOAD, "Share song"),
-+        ]);
-+        rows
-+    }
-+
-+    fn row_h(r: &Row) -> f32 {
-+        match r {
-+            Row::Item(..) => MENU_ROW,
-+            Row::Sep => MENU_SEP,
-+        }
++        /// Opened from the three dots: `ax` is the menu's right edge.
++        right: bool,
++        /// The pointer last passed to the player.
++        sent: Option<(f32, f32)>,
 +    }
 +
 +    /// The menu's rectangle (x, y, w, h) in canvas pixels, kept inside the canvas.
-+    fn menu_rect(m: &Menu, rows: &[Row], p: f32, cw: f32, ch: f32) -> [f32; 4] {
-+        let w = MENU_W * p;
-+        let h = (rows.iter().map(row_h).sum::<f32>() + MENU_PAD * 2.0) * p;
++    fn menu_rect(m: &Menu, img: &MenuImage, p: f32, cw: f32, ch: f32) -> [f32; 4] {
++        let (w, h) = (img.w as f32, img.h as f32);
 +        let edge = 4.0 * p;
-+        [m.ax.min(cw - w - edge).max(edge), m.ay.min(ch - h - edge).max(edge), w, h]
-+    }
-+
-+    /// The item row under the pointer, if it is on one.
-+    fn menu_row_at(r: [f32; 4], rows: &[Row], p: f32, mx: f32, my: f32) -> Option<usize> {
-+        if mx < r[0] || mx > r[0] + r[2] || my < r[1] || my > r[1] + r[3] {
-+            return None;
-+        }
-+        let mut y = r[1] + MENU_PAD * p;
-+        for (i, row) in rows.iter().enumerate() {
-+            let h = row_h(row) * p;
-+            if my >= y && my < y + h {
-+                return matches!(row, Row::Item(..)).then_some(i);
-+            }
-+            y += h;
-+        }
-+        None
++        let x = if m.right { m.ax - w } else { m.ax };
++        [x.min(cw - w - edge).max(edge).round(), m.ay.min(ch - h - edge).max(edge).round(), w, h]
 +    }
 +
 +    /// Everything that moves between frames.
@@ -8787,12 +8761,9 @@ index 0000000..3a53311
 +            // The glyphs this song and the menu will need, rasterized now in one go (see `Text::warm`).
 +            if !an.warm_fixed {
 +                an.warm_fixed = true;
-+                let labels = "Like song Remove like Add to playlist Download Show in folder Play next Add to queue View queue Start radio Share song Hide dynamic island It will return when you minimize Seven again 0123456789:\u{2022}-";
-+                txt.warm(labels, 13.0 * p, 1);
 +                txt.warm("Dynamic island hidden", 13.5 * p, 1);
-+                txt.warm("It will return when you minimize Seven again", 11.5 * p, 0);
-+                let icons: String = [theme::icon::HEART, theme::icon::LIST_MUSIC, theme::icon::DOWNLOAD, theme::icon::FOLDER_OPEN, theme::icon::LIST_PLUS, theme::icon::LIST_CHECKS, theme::icon::RADIO, theme::icon::UPLOAD, theme::icon::X].iter().collect();
-+                txt.warm(&icons, 14.0 * p, 3);
++                txt.warm("It will return when you minimize Seven again 0123456789:\u{2022}-", 11.5 * p, 0);
++                txt.warm("0123456789:\u{2022}-", 13.0 * p, 1);
 +            }
 +            let warm_key = {
 +                use std::hash::{Hash, Hasher};
@@ -8839,9 +8810,27 @@ index 0000000..3a53311
 +            }
 +            // The menu: where it is, which row the pointer is on. It lets go when the pointer has
 +            // been away from it and from the island for a moment.
-+            let mrows = if an.menu.is_some() { menu_rows(&st) } else { Vec::new() };
-+            let mrect = an.menu.as_ref().map(|m| menu_rect(m, &mrows, p, cw as f32, ch as f32));
-+            let mrow = mrect.and_then(|r| menu_row_at(r, &mrows, p, mx, my));
++            // The player closed it: a row was chosen.
++            let done = lock(&shared.state).menu_done.take();
++            let mut open = false;
++            if let Some(done) = done {
++                an.menu = None;
++                match done {
++                    // The island goes, leaving a notice; it comes back once Seven has been in front.
++                    MenuDone::Hide => {
++                        an.notice_until = now + Duration::from_millis(3400);
++                        an.hover_until = now;
++                        an.peek_until = now;
++                    }
++                    MenuDone::Open => open = true,
++                    MenuDone::Close => {}
++                }
++            }
++            let mimg = an.menu.as_ref().and(st.menu.clone());
++            let mrect = match (an.menu.as_ref(), mimg.as_deref()) {
++                (Some(m), Some(img)) => Some(menu_rect(m, img, p, cw as f32, ch as f32)),
++                _ => None,
++            };
 +            let on_menu = mrect.is_some_and(|r| near(r, 0.0));
 +            if let (Some(m), Some(r)) = (an.menu.as_mut(), mrect) {
 +                if !have || near(r, 24.0 * p) || near(island_rect, 24.0 * p) {
@@ -8849,6 +8838,7 @@ index 0000000..3a53311
 +                    an.hover_until = now + Duration::from_millis(800);
 +                } else if now - *m.away.get_or_insert(now) > Duration::from_millis(1200) {
 +                    an.menu = None;
++                    send(&shared, Cmd::MenuClose);
 +                }
 +            }
 +            let card = an.expand > 0.55;
@@ -8866,14 +8856,13 @@ index 0000000..3a53311
 +            if PRESSED.swap(false, Ordering::Relaxed) && an.appear > 0.6 && !noticing {
 +                an.drag = if an.menu.is_some() {
 +                    // A press on the menu is for it; anywhere else closes it and does nothing more.
-+                    match mrow {
-+                        Some(i) => Drag::Menu(i),
-+                        None => {
-+                            if !on_menu {
-+                                an.menu = None;
-+                            }
-+                            Drag::None
-+                        }
++                    if let (true, Some(r)) = (on_menu, mrect) {
++                        send(&shared, Cmd::MenuPointer(Some((mx - r[0], my - r[1])), Some(true)));
++                        Drag::Menu
++                    } else {
++                        an.menu = None;
++                        send(&shared, Cmd::MenuClose);
++                        Drag::None
 +                    }
 +                } else {
 +                    match at {
@@ -8886,9 +8875,11 @@ index 0000000..3a53311
 +            }
 +            // A right-click anywhere on the island (or on the open menu) opens the menu there.
 +            if RCLICK.swap(false, Ordering::Relaxed) && an.appear > 0.6 && !noticing && (on_menu || near(island_rect, 0.0)) {
-+                an.menu = Some(Menu { ax: mx, ay: my, away: None });
++                an.menu = Some(Menu { ax: mx, ay: my, away: None, right: false, sent: None });
 +                an.menu_t = 0.0;
 +                an.drag = Drag::None;
++                lock(&shared.state).menu = None;
++                send(&shared, Cmd::MenuOpen(p));
 +            }
 +            let down = DOWN.load(Ordering::Relaxed);
 +            match an.drag {
@@ -8903,7 +8894,14 @@ index 0000000..3a53311
 +                }
 +                _ => {}
 +            }
-+            let mut open = false;
++            // The pointer over the menu lights its rows, which the player paints.
++            if let (Some(m), Some(r)) = (an.menu.as_mut(), mrect) {
++                let at = on_menu.then_some((mx - r[0], my - r[1]));
++                if at != m.sent {
++                    m.sent = at;
++                    send(&shared, Cmd::MenuPointer(at, None));
++                }
++            }
 +            if RELEASED.swap(false, Ordering::Relaxed) {
 +                match an.drag {
 +                    Drag::Seek => {
@@ -8917,21 +8915,9 @@ index 0000000..3a53311
 +                        an.vol_sent = -1.0;
 +                        send(&shared, Cmd::Volume(v));
 +                    }
-+                    Drag::Menu(i) if mrow == Some(i) => {
-+                        if let Some(Row::Item(cmd, _, _)) = mrows.get(i).copied() {
-+                            an.menu = None;
-+                            send(&shared, Cmd::Menu(cmd));
-+                            match cmd {
-+                                // The island goes, leaving a notice; it comes back once Seven has been in front.
-+                                MenuCmd::Hide => {
-+                                    an.notice_until = now + Duration::from_millis(3400);
-+                                    an.hover_until = now;
-+                                    an.peek_until = now;
-+                                }
-+                                // These are answered in Seven's window: bring it up as a click on the island does.
-+                                MenuCmd::AddToPlaylist | MenuCmd::ViewQueue => open = true,
-+                                _ => {}
-+                            }
++                    Drag::Menu => {
++                        if let Some(r) = mrect {
++                            send(&shared, Cmd::MenuPointer(on_menu.then_some((mx - r[0], my - r[1])), Some(false)));
 +                        }
 +                    }
 +                    Drag::Press(h) if h == at => match h {
@@ -8949,8 +8935,10 @@ index 0000000..3a53311
 +                        Hit::List => an.list_open = !an.list_open,
 +                        Hit::More => {
 +                            // Under the dots, its right edge on theirs.
-+                            an.menu = Some(Menu { ax: z.more.0 + 14.0 * p - MENU_W * p, ay: z.more.1 + 14.0 * p, away: None });
++                            an.menu = Some(Menu { ax: z.more.0 + 14.0 * p, ay: z.more.1 + 14.0 * p, away: None, right: true, sent: None });
 +                            an.menu_t = 0.0;
++                            lock(&shared.state).menu = None;
++                            send(&shared, Cmd::MenuOpen(p));
 +                        }
 +                        Hit::Row(i) => {
 +                            if let Some(row) = st.next.get(i) {
@@ -9006,8 +8994,11 @@ index 0000000..3a53311
 +            let white: Rgb = [255.0; 3];
 +            let body: Clip = [g.x, g.y, g.x + g.w, g.y + g.h];
 +            // Only what is drawn is cleared, copied and handed over: the island and the open menu.
-+            let mrows = if an.menu.is_some() { menu_rows(&st) } else { Vec::new() };
-+            let mrect = an.menu.as_ref().map(|m| menu_rect(m, &mrows, p, cw as f32, ch as f32));
++            let mimg = an.menu.as_ref().and(st.menu.clone());
++            let mrect = match (an.menu.as_ref(), mimg.as_deref()) {
++                (Some(m), Some(img)) => Some(menu_rect(m, img, p, cw as f32, ch as f32)),
++                _ => None,
++            };
 +            let area = {
 +                let pad = 3.0 * p;
 +                let (mut x0, mut y0, mut x1, mut y1) = (g.x - pad, g.y - pad, g.x + g.w + pad, g.y + g.h + pad);
@@ -9069,13 +9060,6 @@ index 0000000..3a53311
 +            let t_now = txt.galley(&clock(pos_secs), 11.0 * p, 0);
 +            let t_end = txt.galley(&clock(dur_secs), 11.0 * p, 0);
 +            let list: Vec<_> = st.next.iter().take(4).map(|r| (txt.galley(&r.1, 12.5 * p, 1), txt.galley(&r.2, 11.0 * p, 0))).collect();
-+            let menu_text: Vec<Option<(Arc<Galley>, Arc<Galley>)>> = mrows
-+                .iter()
-+                .map(|r| match r {
-+                    Row::Item(_, icon, label) => Some((txt.galley(&icon.to_string(), 14.0 * p, 3), txt.galley(label, 13.0 * p, 1))),
-+                    Row::Sep => None,
-+                })
-+                .collect();
 +            let notice_text = (an.notice > 0.01).then(|| (txt.galley("Dynamic island hidden", 13.5 * p, 1), txt.galley("It will return when you minimize Seven again", 11.5 * p, 0)));
 +            let sync_from = Instant::now();
 +            txt.sync();
@@ -9225,31 +9209,10 @@ index 0000000..3a53311
 +                }
 +            }
 +
-+            // The menu, over everything: a dark panel with the same rows as the song menu in the app.
-+            if let Some(r) = mrect {
++            // The menu, over everything: the app's own song menu, as the player painted it.
++            if let (Some(r), Some(img)) = (mrect, mimg.as_deref()) {
 +                let t = smooth(an.menu_t, 0.0, 1.0);
-+                let (x, y, w, h) = (r[0], r[1] + (1.0 - t) * -6.0 * p, r[2], r[3]);
-+                let all: Clip = [0.0, 0.0, cw as f32, ch as f32];
-+                let panel: Clip = [x, y, x + w, y + h];
-+                let radius = 14.0 * p;
-+                canvas.rrect(x, y, w, h, radius, [24.0, 24.0, 26.0], 0.98 * t, all);
-+                canvas.rim(x, y, w, h, radius, p, an.spec, t * an.rim);
-+                let ink: Rgb = [240.0; 3];
-+                let mut ry = y + MENU_PAD * p;
-+                for (i, row) in mrows.iter().enumerate() {
-+                    let rh = row_h(row) * p;
-+                    if let (Row::Item(..), Some((icon, label))) = (row, menu_text.get(i).and_then(|t| t.as_ref())) {
-+                        if mrow == Some(i) {
-+                            canvas.rrect(x + 5.0 * p, ry, w - 10.0 * p, rh, 8.0 * p, white, 0.13 * t, panel);
-+                        }
-+                        let cy = ry + rh * 0.5;
-+                        canvas.text(&txt, icon, x + 20.0 * p - icon.size().x / 2.0, cy - (icon.size().y / 2.0).round(), ink, t, panel, 0.0);
-+                        canvas.text(&txt, label, x + 38.0 * p, cy - (label.size().y / 2.0).round(), ink, t, panel, 0.0);
-+                    } else {
-+                        canvas.rrect(x + 12.0 * p, ry + rh * 0.5 - 0.5 * p, w - 24.0 * p, p, 0.5 * p, white, 0.12 * t, panel);
-+                    }
-+                    ry += rh;
-+                }
++                canvas.picture(img, r[0] as usize, (r[1] + (1.0 - t) * -6.0 * p).max(0.0) as usize, t);
 +            }
 +
 +            if open {
@@ -9293,7 +9256,7 @@ index 0000000..3a53311
 +                log::warn!("island: slow frame {work:?} (state and input {t_logic:?}, glyph atlas {t_sync:?}, present {:?}, canvas {}x{})", present_from.elapsed(), area[2], area[3]);
 +            }
 +
-+            if st.playing || hovering || target != an.expand.round() || an.appear < 1.0 || an.song_t < 1.0 || an.line_t < 1.0 {
++            if st.playing || hovering || an.menu.is_some() || target != an.expand.round() || an.appear < 1.0 || an.song_t < 1.0 || an.line_t < 1.0 {
 +                vsync();
 +            } else {
 +                std::thread::sleep(Duration::from_millis(50));
@@ -10597,10 +10560,10 @@ index 420d560..610a67f 100644
              ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
 diff --git a/src/ui/dynamic_island.rs b/src/ui/dynamic_island.rs
 new file mode 100644
-index 0000000..8c3fc29
+index 0000000..3052e4d
 --- /dev/null
 +++ b/src/ui/dynamic_island.rs
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,235 @@
 +//! Feeding the dynamic island (island.rs) with the player's state and doing what it asks.
 +//!
 +//! It is shown whenever Seven is not the window in front: minimized, in the tray, or behind
@@ -10611,10 +10574,9 @@ index 0000000..8c3fc29
 +use std::sync::Arc;
 +use std::time::{Duration, Instant};
 +
-+use crate::island::{Cmd, Cover, Island, MenuCmd};
-+use crate::model::Target;
++use crate::island::{Cmd, Cover, Island, MenuDone};
 +
-+use super::{Action, App};
++use super::{Action, App, island_menu};
 +
 +/// The cover, cropped to a square and scaled to what the island draws from.
 +fn decode_cover(bytes: &[u8]) -> Option<Cover> {
@@ -10681,7 +10643,14 @@ index 0000000..8c3fc29
 +                    crate::deeplink::request_show();
 +                    ctx.request_repaint();
 +                }
-+                Cmd::Menu(item) => self.island_menu(ctx, item),
++                Cmd::MenuOpen(scale) => {
++                    self.island_menu = self.shown().cloned().map(|t| island_menu::Host::new(ctx, t, scale));
++                    // Twice: egui only knows where the rows are on the second pass.
++                    self.island_menu_pass(ctx, None, None);
++                    self.island_menu_pass(ctx, None, None);
++                }
++                Cmd::MenuPointer(at, press) => self.island_menu_pass(ctx, at, press),
++                Cmd::MenuClose => self.island_menu = None,
 +            }
 +        }
 +
@@ -10789,40 +10758,45 @@ index 0000000..8c3fc29
 +        });
 +    }
 +
-+    /// What the island's menu (right-click, or its ⋯) asked for: the same things the song menu
-+    /// in the app does, done to the song the island shows.
-+    fn island_menu(&mut self, ctx: &egui::Context, item: MenuCmd) {
-+        if item == MenuCmd::Hide {
++    /// Runs the island's menu once with the pointer as given, hands the island its new
++    /// picture and does whatever was chosen.
++    fn island_menu_pass(&mut self, ctx: &egui::Context, at: Option<(f32, f32)>, press: Option<bool>) {
++        let liked = self.island_menu.as_ref().is_some_and(|m| self.liked.contains(m.song()));
++        let Some(menu) = self.island_menu.as_mut() else { return };
++        // The island is always dark, whatever the app's pages are set to.
++        let was = crate::theme::set_mode(ctx, false);
++        let shown = menu.pass(liked, at, press);
++        crate::theme::set_mode(ctx, was);
++        let mut done = None;
++        if shown.hide {
 +            self.island_hidden = true;
-+            return;
++            done = Some(MenuDone::Hide);
++        } else if !shown.actions.is_empty() {
++            done = Some(MenuDone::Close);
 +        }
-+        let Some(t) = self.shown().cloned() else { return };
-+        match item {
-+            MenuCmd::Like => {
-+                let liked = self.liked.contains(&t.id);
-+                self.apply(Action::Like(t, !liked));
++        for action in shown.actions {
++            // These are answered in Seven's window: bring it up as a click on the island does.
++            if matches!(action, Action::AddToPlaylist(_) | Action::ViewQueue) {
++                done = Some(MenuDone::Open);
 +            }
-+            MenuCmd::AddToPlaylist => self.apply(Action::AddToPlaylist(vec![t])),
-+            MenuCmd::Download => self.apply(Action::Download(t)),
-+            MenuCmd::ShowInFolder => {
-+                if let Some(path) = crate::downloads::path(&t.id) {
-+                    crate::downloads::show_file(&path);
-+                }
-+            }
-+            MenuCmd::PlayNext => self.apply(Action::PlayNext(t)),
-+            MenuCmd::Enqueue => self.apply(Action::Enqueue(t)),
-+            MenuCmd::ViewQueue => self.apply(Action::ViewQueue),
-+            MenuCmd::Radio => self.apply(Action::Radio(t)),
-+            MenuCmd::Share => {
-+                self.apply(Action::Share(Target::Song(t)));
-+                // The window's own frame copies it, and that frame does not run while Seven is hidden.
-+                if let Some(url) = self.share_pending.take() {
-+                    ctx.copy_text(url);
-+                }
-+            }
-+            MenuCmd::Hide => {}
++            self.apply(action);
 +        }
-+        ctx.request_repaint();
++        // The window's own frame copies a share link, and it does not run while Seven is hidden.
++        if let Some(url) = self.share_pending.take() {
++            ctx.copy_text(url);
++        }
++        if done.is_some() {
++            self.island_menu = None;
++            ctx.request_repaint();
++        }
++        if let Some(island) = &self.island {
++            island.set(|s| {
++                if let Some(image) = shown.image {
++                    s.menu = Some(image);
++                }
++                s.menu_done = done;
++            });
++        }
 +    }
 +}
 diff --git a/src/ui/fx.rs b/src/ui/fx.rs
@@ -12745,6 +12719,213 @@ index fdc7f0e..18a43be 100644
      }
  
      /// Close the app so the downloaded update installs, then relaunch it.
+diff --git a/src/ui/island_menu.rs b/src/ui/island_menu.rs
+new file mode 100644
+index 0000000..afa358a
+--- /dev/null
++++ b/src/ui/island_menu.rs
+@@ -0,0 +1,201 @@
++//! The dynamic island's menu. It is the app's own song menu (`widgets::song_menu`) with "Hide
++//! dynamic island" on top. The island has its own window and Seven's is hidden then, so the
++//! menu runs here in an egui context of its own, is painted to a picture, and the island
++//! shows that picture and passes the pointer back.
++
++use std::collections::HashMap;
++use std::sync::Arc;
++
++use egui::{Color32, Pos2, Rect, pos2, vec2};
++
++use super::{Action, widgets};
++use crate::island::MenuImage;
++use crate::model::Track;
++use crate::theme;
++
++pub struct Host {
++    ctx: egui::Context,
++    textures: HashMap<egui::TextureId, egui::ColorImage>,
++    /// The song the menu was opened for; it stays that one even if the player moves on.
++    track: Track,
++    /// Physical pixels per point on the island's monitor.
++    scale: f32,
++    /// The menu's top left in the context, in points, as last laid out.
++    origin: Pos2,
++    started: std::time::Instant,
++}
++
++#[derive(Default)]
++pub struct Shown {
++    pub image: Option<Arc<MenuImage>>,
++    pub actions: Vec<Action>,
++    pub hide: bool,
++}
++
++impl Host {
++    pub fn new(main: &egui::Context, track: Track, scale: f32) -> Self {
++        let ctx = egui::Context::default();
++        ctx.set_fonts(main.fonts(|f| f.definitions().clone()));
++        // The style is read once: dark, whatever the app's pages are set to.
++        let was = theme::set_mode(main, false);
++        theme::install_style(&ctx);
++        theme::set_mode(main, was);
++        Self { ctx, textures: HashMap::new(), track, scale: scale.max(0.5), origin: Pos2::ZERO, started: std::time::Instant::now() }
++    }
++
++    /// The id of the menu's song.
++    pub fn song(&self) -> &str {
++        &self.track.id
++    }
++
++    /// One pass of the menu. `pointer`: in the picture's pixels, or none when it is off the
++    /// menu. `press`: the left button went down (true) or up (false) with this pass.
++    pub fn pass(&mut self, liked: bool, pointer: Option<(f32, f32)>, press: Option<bool>) -> Shown {
++        let mut input = egui::RawInput {
++            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(420.0, 900.0))),
++            time: Some(self.started.elapsed().as_secs_f64()),
++            focused: true,
++            ..Default::default()
++        };
++        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.scale);
++        match pointer {
++            Some((x, y)) => {
++                let at = self.origin + vec2(x, y) / self.scale;
++                input.events.push(egui::Event::PointerMoved(at));
++                if let Some(pressed) = press {
++                    input.events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
++                }
++            }
++            None => input.events.push(egui::Event::PointerGone),
++        }
++        let mut shown = Shown::default();
++        let mut rect = Rect::NOTHING;
++        let (track, actions, hide) = (&self.track, &mut shown.actions, &mut shown.hide);
++        let mut out = self.ctx.run_ui(input, |ui| {
++            let frame = egui::Frame::popup(ui.style()).show(ui, |ui| {
++                ui.set_width(widgets::MENU_W);
++                ui.add_space(3.0);
++                if widgets::menu_action(ui, Some(theme::icon::X), "Hide dynamic island") {
++                    *hide = true;
++                }
++                ui.separator();
++                widgets::song_menu(ui, track, liked, None, None, actions);
++            });
++            rect = frame.response.rect;
++            // The chosen outline style, as on the app's own menus.
++            let radius = crate::preset::active().app.panel_radius.clamp(0.0, 32.0);
++            super::shell::specular_rim(ui.painter(), rect, radius, super::shell::outline(), 1.0);
++        });
++        // Taken out and cleared at the end: egui expects every texture change to be applied.
++        let mut changes = std::mem::take(&mut out.textures_delta);
++        for (id, deltas) in &changes.set {
++            for delta in deltas.iter() {
++                let egui::ImageData::Color(img) = &delta.image;
++                match delta.pos {
++                    None => {
++                        self.textures.insert(*id, (**img).clone());
++                    }
++                    Some([x, y]) => {
++                        let Some(t) = self.textures.get_mut(id) else { continue };
++                        let [w, h] = img.size;
++                        for row in 0..h {
++                            let to = (y + row) * t.size[0] + x;
++                            if let (Some(dst), Some(src)) = (t.pixels.get_mut(to..to + w), img.pixels.get(row * w..(row + 1) * w)) {
++                                dst.copy_from_slice(src);
++                            }
++                        }
++                    }
++                }
++            }
++        }
++        if rect.is_positive() {
++            self.origin = rect.min;
++            let meshes = self.ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
++            shown.image = Some(Arc::new(self.raster(&meshes, rect, out.pixels_per_point)));
++        }
++        for id in &changes.free {
++            self.textures.remove(id);
++        }
++        changes.clear();
++        shown
++    }
++
++    /// egui's triangles into a premultiplied picture of `rect`.
++    fn raster(&self, meshes: &[egui::ClippedPrimitive], rect: Rect, ppp: f32) -> MenuImage {
++        let (w, h) = ((rect.width() * ppp).ceil() as usize, (rect.height() * ppp).ceil() as usize);
++        let mut px = vec![[0.0_f32; 4]; w * h];
++        let origin = rect.min.to_vec2();
++        for clipped in meshes {
++            let egui::epaint::Primitive::Mesh(mesh) = &clipped.primitive else { continue };
++            let Some(tex) = self.textures.get(&mesh.texture_id) else { continue };
++            let clip = clipped.clip_rect.translate(-origin);
++            let (cx0, cy0) = ((clip.min.x * ppp).max(0.0), (clip.min.y * ppp).max(0.0));
++            let (cx1, cy1) = ((clip.max.x * ppp).min(w as f32), (clip.max.y * ppp).min(h as f32));
++            for tri in mesh.indices.chunks_exact(3) {
++                let mut v = [mesh.vertices[tri[0] as usize], mesh.vertices[tri[1] as usize], mesh.vertices[tri[2] as usize]];
++                for p in &mut v {
++                    p.pos = ((p.pos - origin).to_vec2() * ppp).to_pos2();
++                }
++                let edge = |a: Pos2, b: Pos2, p: Pos2| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
++                let mut area = edge(v[0].pos, v[1].pos, v[2].pos);
++                if area < 0.0 {
++                    v.swap(1, 2);
++                    area = -area;
++                }
++                if area <= 1e-6 {
++                    continue;
++                }
++                let x0 = v.iter().map(|p| p.pos.x).fold(f32::MAX, f32::min).max(cx0).floor() as usize;
++                let x1 = v.iter().map(|p| p.pos.x).fold(f32::MIN, f32::max).min(cx1).ceil().max(0.0) as usize;
++                let y0 = v.iter().map(|p| p.pos.y).fold(f32::MAX, f32::min).max(cy0).floor() as usize;
++                let y1 = v.iter().map(|p| p.pos.y).fold(f32::MIN, f32::max).min(cy1).ceil().max(0.0) as usize;
++                // A pixel centred on an edge two triangles share must be painted once only.
++                let top_left = |a: Pos2, b: Pos2| (a.y == b.y && b.x > a.x) || b.y < a.y;
++                let sides = [(v[1].pos, v[2].pos), (v[2].pos, v[0].pos), (v[0].pos, v[1].pos)];
++                for j in y0..y1.min(h) {
++                    for i in x0..x1.min(w) {
++                        let p = pos2(i as f32 + 0.5, j as f32 + 0.5);
++                        let e = sides.map(|(a, b)| edge(a, b, p));
++                        if e.iter().zip(sides).any(|(&e, (a, b))| e < 0.0 || (e == 0.0 && !top_left(a, b))) {
++                            continue;
++                        }
++                        let l = e.map(|e| e / area);
++                        let u = l[0] * v[0].uv.x + l[1] * v[1].uv.x + l[2] * v[2].uv.x;
++                        let t = l[0] * v[0].uv.y + l[1] * v[1].uv.y + l[2] * v[2].uv.y;
++                        let texel = sample(tex, u, t);
++                        let mut src = [0.0_f32; 4];
++                        for c in 0..4 {
++                            let tint = l[0] * f32::from(v[0].color.to_array()[c]) + l[1] * f32::from(v[1].color.to_array()[c]) + l[2] * f32::from(v[2].color.to_array()[c]);
++                            src[c] = tint * texel[c] / 255.0;
++                        }
++                        let keep = 1.0 - src[3] / 255.0;
++                        let dst = &mut px[j * w + i];
++                        for c in 0..4 {
++                            dst[c] = src[c] + dst[c] * keep;
++                        }
++                    }
++                }
++            }
++        }
++        MenuImage { w, h, px: px.into_iter().map(|p| p.map(|c| c.round().clamp(0.0, 255.0) as u8)).collect() }
++    }
++}
++
++/// The texture at `u`, `v` (0..1), bilinear, premultiplied, 0..255.
++fn sample(t: &egui::ColorImage, u: f32, v: f32) -> [f32; 4] {
++    let [w, h] = t.size;
++    if w == 0 || h == 0 {
++        return [0.0; 4];
++    }
++    let (x, y) = ((u * w as f32 - 0.5).clamp(0.0, (w - 1) as f32), (v * h as f32 - 0.5).clamp(0.0, (h - 1) as f32));
++    let (x0, y0) = (x as usize, y as usize);
++    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
++    let (fx, fy) = (x - x0 as f32, y - y0 as f32);
++    let at = |x: usize, y: usize| t.pixels.get(y * w + x).copied().unwrap_or(Color32::TRANSPARENT).to_array();
++    let (a, b, c, d) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
++    std::array::from_fn(|i| {
++        let top = f32::from(a[i]) * (1.0 - fx) + f32::from(b[i]) * fx;
++        let bottom = f32::from(c[i]) * (1.0 - fx) + f32::from(d[i]) * fx;
++        top * (1.0 - fy) + bottom * fy
++    })
++}
 diff --git a/src/ui/jam.rs b/src/ui/jam.rs
 index 5fb5537..6dc2203 100644
 --- a/src/ui/jam.rs
@@ -13054,10 +13235,10 @@ index 249fb6f..245a568 100644
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9..ecefa95 100644
+index 252e6b9..4d3cb69 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
-@@ -9,7 +9,14 @@ mod backdrop;
+@@ -9,7 +9,15 @@ mod backdrop;
  mod collections;
  mod dev;
  mod dialogs;
@@ -13066,13 +13247,14 @@ index 252e6b9..ecefa95 100644
  mod glyphs;
 +mod glass_digits;
 +mod help;
++mod island_menu;
 +mod hero;
 +mod offline;
 +mod onboarding;
  mod integrations;
  mod jam;
  mod karaoke;
-@@ -25,6 +32,8 @@ mod playback;
+@@ -25,6 +33,8 @@ mod playback;
  mod queue;
  mod responses;
  mod shell;
@@ -13081,7 +13263,7 @@ index 252e6b9..ecefa95 100644
  mod titlebar;
  pub use titlebar::{custom as custom_titlebar, set_hwnd as set_titlebar_hwnd};
  mod transfer;
-@@ -63,6 +72,8 @@ pub enum Page {
+@@ -63,6 +73,8 @@ pub enum Page {
      Library(LibTab),
      Search(String),
      Downloads,
@@ -13090,7 +13272,7 @@ index 252e6b9..ecefa95 100644
      Album(String),
      Playlist(String),
      Artist(String),
-@@ -73,6 +84,8 @@ pub enum Page {
+@@ -73,6 +85,8 @@ pub enum Page {
      Settings,
      /// Transfer from Spotify.
      Transfer,
@@ -13099,7 +13281,7 @@ index 252e6b9..ecefa95 100644
  }
  
  #[derive(Clone, Copy, PartialEq, Hash, Debug)]
-@@ -236,6 +249,13 @@ pub enum Action {
+@@ -236,6 +250,13 @@ pub enum Action {
      UpgradeQuality,
      /// A song chosen on the search page as the Spotify transfer's match.
      TransferPick(Track),
@@ -13113,7 +13295,7 @@ index 252e6b9..ecefa95 100644
  }
  
  fn removal_items(c: &crate::backend::Collection, rows: impl IntoIterator<Item = usize>) -> Vec<(String, String)> {
-@@ -755,6 +775,8 @@ pub struct App {
+@@ -755,6 +776,8 @@ pub struct App {
      /// device has played since. When the cross-device queue was last asked for (`now`).
      listened_at: u64,
      queue_checked: Option<f64>,
@@ -13122,7 +13304,7 @@ index 252e6b9..ecefa95 100644
      was_focused: bool,
      /// Album / playlist / artist the queue was started from, so its card shows pause.
      queue_source: Option<Target>,
-@@ -871,6 +893,11 @@ pub struct App {
+@@ -871,6 +894,11 @@ pub struct App {
      output_devices: Vec<crate::audio::OutputDevice>,
      radio_pending: bool,
      seek_drag: Option<f32>,
@@ -13134,7 +13316,7 @@ index 252e6b9..ecefa95 100644
  
      // visuals
      art_key: Option<String>,
-@@ -942,7 +969,99 @@ pub struct App {
+@@ -942,7 +970,101 @@ pub struct App {
      /// Light or dark pages (the ytm-rs theme's; see `light_pages`).
      appearance: theme::Appearance,
      anim_bg: bool,
@@ -13179,6 +13361,8 @@ index 252e6b9..ecefa95 100644
 +    island_hidden: bool,
 +    /// Whether the shown song is a file on disk, looked up at most once a second.
 +    island_file: Option<(String, std::time::Instant, bool)>,
++    /// The island's menu while it is open.
++    island_menu: Option<island_menu::Host>,
 +    /// Fix flicker: keeps the maximized window one pixel taller than the screen, which stops the
 +    /// flash on the Win key / Alt+Tab / media keys but costs frame rate on some PCs. Off by default.
 +    fix_flicker: bool,
@@ -13234,7 +13418,7 @@ index 252e6b9..ecefa95 100644
      reactive_bg: bool,
      /// Power saver: the shader blurs behind pages and the player stand down for a flat
      /// ambient tint, which costs an integrated GPU almost nothing.
-@@ -1014,6 +1133,10 @@ pub struct App {
+@@ -1014,6 +1136,10 @@ pub struct App {
  
      // now playing
      np_open: bool,
@@ -13245,7 +13429,7 @@ index 252e6b9..ecefa95 100644
      np_tab: NpTab,
      queue_open: bool,
      /// The lyrics drawer beside the page: the words without leaving what you were
-@@ -1026,6 +1149,8 @@ pub struct App {
+@@ -1026,6 +1152,8 @@ pub struct App {
      /// The music-video player: the song's music video, full screen, with the words beside it.
      video_on: bool,
      video: Video,
@@ -13254,7 +13438,7 @@ index 252e6b9..ecefa95 100644
      /// Spotify's Canvas setting, and the clip it found for the song playing.
      show_canvas: bool,
      /// The two lines already sung stay above the one being sung (am-lyrics' own sheet).
-@@ -1068,9 +1193,18 @@ pub struct App {
+@@ -1068,9 +1196,18 @@ pub struct App {
      updater: Option<crate::update::Updater>,
      /// When the last automatic update check ran (app time, s).
      update_checked: Option<f64>,
@@ -13274,7 +13458,7 @@ index 252e6b9..ecefa95 100644
      /// Version whose "Updated to" card is showing, on the first launch after an update.
      whats_new: Option<String>,
      /// The user picked "Restart to update": install on exit, then relaunch.
-@@ -1113,6 +1247,9 @@ pub struct App {
+@@ -1113,6 +1250,9 @@ pub struct App {
      playlists_open: bool,
      /// The sidebar playlists' order (by id), and the ones hidden from it.
      playlist_order: Vec<String>,
@@ -13284,7 +13468,7 @@ index 252e6b9..ecefa95 100644
      hidden_playlists: HashSet<String>,
      /// Artists starred from their page's hero.
      fav_artists: HashSet<String>,
-@@ -1181,7 +1318,7 @@ impl App {
+@@ -1181,7 +1321,7 @@ impl App {
      ) -> Self {
          let get = |k: &str| storage.and_then(|s| s.get_string(k));
          // Dev hook: YTM_FONT=<font name> tries a font without saving it.
@@ -13293,7 +13477,7 @@ index 252e6b9..ecefa95 100644
          let app_icon = crate::appicon::load(backend.data_dir());
          let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
          // Isolated dev profiles must not rewrite the user's Start menu shortcut.
-@@ -1189,6 +1326,7 @@ impl App {
+@@ -1189,6 +1329,7 @@ impl App {
              crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
          }
          crate::downloads::init(backend.data_dir(), &get("download_dir").unwrap_or_default());
@@ -13301,7 +13485,7 @@ index 252e6b9..ecefa95 100644
          crate::lastfm::init(backend.data_dir());
          let logged_in = backend.is_logged_in();
          // Before any request: a song started at launch (dev hooks) must see this setting.
-@@ -1235,6 +1373,7 @@ impl App {
+@@ -1235,6 +1376,7 @@ impl App {
              resume_counts: false,
              listened_at: 0,
              queue_checked: None,
@@ -13309,7 +13493,7 @@ index 252e6b9..ecefa95 100644
              was_focused: false,
              queue_source: None,
              play_pending: None,
-@@ -1322,6 +1461,7 @@ impl App {
+@@ -1322,6 +1464,7 @@ impl App {
              library_open: true,
              playlists_open: true,
              playlist_order: get("playlist_order").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
@@ -13317,7 +13501,7 @@ index 252e6b9..ecefa95 100644
              hidden_playlists: get("hidden_playlists").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
              fav_artists: get("fav_artists").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
              coll_search: None,
-@@ -1334,8 +1474,12 @@ impl App {
+@@ -1334,8 +1477,12 @@ impl App {
              jam_device: String::new(),
              jam_open: false,
              update_checked: None,
@@ -13331,7 +13515,7 @@ index 252e6b9..ecefa95 100644
              // First launch of a newer version than last time: show what changed.
              // YTM_WHATS_NEW=1 shows the card for this version regardless.
              whats_new: {
-@@ -1356,6 +1500,7 @@ impl App {
+@@ -1356,6 +1503,7 @@ impl App {
              media_cover: Default::default(),
              radio_pending: false,
              seek_drag: None,
@@ -13339,7 +13523,7 @@ index 252e6b9..ecefa95 100644
              art_key: None,
              frost_art: None,
              page_art: None,
-@@ -1387,15 +1532,68 @@ impl App {
+@@ -1387,15 +1535,69 @@ impl App {
              disable_direct_stream,
              background_art: None,
              art_changed: -10.0,
@@ -13376,6 +13560,7 @@ index 252e6b9..ecefa95 100644
 +            island_cover_for: None,
 +            island_hidden: false,
 +            island_file: None,
++            island_menu: None,
 +            fix_flicker: get("fix_flicker").is_some_and(|v| v == "1"),
 +            sync_win_volume: get("sync_win_volume").is_some_and(|v| v == "1"),
 +            sysvol_seen: None,
@@ -13410,7 +13595,7 @@ index 252e6b9..ecefa95 100644
              animated_artwork: get("animated_artwork").is_some_and(|v| v == "1"),
              show_best_part: get("show_best_part").is_none_or(|v| v == "1"),
              show_volume: get("show_volume").is_none_or(|v| v == "1"),
-@@ -1431,6 +1629,8 @@ impl App {
+@@ -1431,6 +1633,8 @@ impl App {
              wheel_pending: egui::Vec2::ZERO,
              wheel_mods: egui::Modifiers::NONE,
              np_open: false,
@@ -13419,7 +13604,7 @@ index 252e6b9..ecefa95 100644
              np_tab: if get("np_art").is_some_and(|v| v == "1") { NpTab::Art } else { NpTab::Lyrics },
              queue_open: false,
              lyrics_open: false,
-@@ -1438,6 +1638,7 @@ impl App {
+@@ -1438,6 +1642,7 @@ impl App {
              fullscreen: false,
              video_on: false,
              video: Default::default(),
@@ -13427,7 +13612,7 @@ index 252e6b9..ecefa95 100644
              // Off unless asked for: a clip comes from Spotify, so the listener opts in.
              show_canvas: get("show_canvas").is_some_and(|v| v == "1"),
              show_past_lines: get("show_past_lines").is_none_or(|v| v == "1"),
-@@ -1600,6 +1801,213 @@ impl App {
+@@ -1600,6 +1805,213 @@ impl App {
          }
      }
  
@@ -13641,7 +13826,7 @@ index 252e6b9..ecefa95 100644
      fn nav_forward(&mut self) {
          if let Some(p) = self.forward.pop() {
              self.apple.clear();
-@@ -1702,6 +2110,19 @@ impl App {
+@@ -1702,6 +2114,19 @@ impl App {
          }
      }
  
@@ -13661,7 +13846,7 @@ index 252e6b9..ecefa95 100644
      /// Apple's shelves for one of its browse pages, asked once per visit: `path` is
      /// Apple's own (`gb/new`, `gb/search`), so each page keeps its storefront.
      fn ask_apple_feed(&mut self, path: &str) {
-@@ -1817,7 +2238,7 @@ impl App {
+@@ -1817,7 +2242,7 @@ impl App {
          // With the icon tint off, a preset that borrows the cover's colour keeps the app's
          // own red instead; a preset that names its own colour is untouched by the switch.
          let untinted = !self.icon_tint && self.look().accent == "cover";
@@ -13670,7 +13855,7 @@ index 252e6b9..ecefa95 100644
          if theme::light() {
              // A pale cover colour would barely show on light pages: deepen it.
              let luma = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-@@ -1828,8 +2249,8 @@ impl App {
+@@ -1828,8 +2253,8 @@ impl App {
          c
      }
  
@@ -13681,7 +13866,7 @@ index 252e6b9..ecefa95 100644
      fn light_pages(&self, ctx: &egui::Context) -> bool {
          self.look().id == crate::preset::DEFAULT_ID && self.appearance.is_light(ctx)
      }
-@@ -1911,6 +2332,13 @@ impl App {
+@@ -1911,6 +2336,13 @@ impl App {
      }
  
      pub(crate) fn run_logic(&mut self, ctx: &egui::Context, now: f64, has_window: bool) {
@@ -13695,7 +13880,7 @@ index 252e6b9..ecefa95 100644
          let links = crate::deeplink::take();
          let reveal = crate::deeplink::take_show() || !links.is_empty();
          self.tray_window(ctx, reveal);
-@@ -1929,6 +2357,17 @@ impl App {
+@@ -1929,6 +2361,17 @@ impl App {
              m.set_playing(playing);
          }
          self.request_lyric_extras();
@@ -13713,7 +13898,7 @@ index 252e6b9..ecefa95 100644
          // Upload: files from the picker, or dropped onto the window.
          let mut files = self.picked_uploads.lock().unwrap().take().unwrap_or_default();
          files.extend(ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
-@@ -1989,6 +2428,7 @@ impl App {
+@@ -1989,6 +2432,7 @@ impl App {
          }
          if has_window {
              fit_window_to_monitor(ctx);
@@ -13721,7 +13906,7 @@ index 252e6b9..ecefa95 100644
          }
          // Dev hook: YTM_MINI=<secs>[,<secs>…] switches between the mini player and the
          // full window at those times (YTM_MINI=1: the mini player after a second).
-@@ -2015,6 +2455,7 @@ impl App {
+@@ -2015,6 +2459,7 @@ impl App {
          self.sync_lastfm();
          self.sync_server_queue(ctx, now);
          self.tick_updates(ctx, now);
@@ -13729,7 +13914,7 @@ index 252e6b9..ecefa95 100644
          let np = widgets::NowPlaying {
              song: self.current_id().map(str::to_owned),
              source: self.queue_source.clone(),
-@@ -2040,20 +2481,45 @@ impl App {
+@@ -2040,20 +2485,45 @@ impl App {
                  ctx.request_repaint_after(Duration::from_millis(250));
              }
          } else if self.np_open && playing && !self.mini.busy() {
@@ -13777,7 +13962,7 @@ index 252e6b9..ecefa95 100644
          self.run_logic(ctx, ctx.input(|i| i.time), true);
      }
  
-@@ -2066,6 +2532,10 @@ impl eframe::App for App {
+@@ -2066,6 +2536,10 @@ impl eframe::App for App {
          let now = ctx.input(|i| i.time);
          let screen = ctx.content_rect();
  
@@ -13788,7 +13973,7 @@ index 252e6b9..ecefa95 100644
          self.sync_look();
          let look = self.look();
          // Now playing is dark; once it's most of the way up, so is the player bar under it.
-@@ -2096,7 +2566,9 @@ impl eframe::App for App {
+@@ -2096,7 +2570,9 @@ impl eframe::App for App {
          if dev_var("YTM_FULLSCREEN").and_then(|v| v.parse::<f64>().ok()).is_some_and(|t| now >= t) && !self.fullscreen {
              self.set_fullscreen(&ctx, true);
          }
@@ -13799,7 +13984,7 @@ index 252e6b9..ecefa95 100644
          theme::set_mode(&ctx, light);
          if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
              self.apply_chrome(&ctx);
-@@ -2106,7 +2578,6 @@ impl eframe::App for App {
+@@ -2106,7 +2582,6 @@ impl eframe::App for App {
          // The full-screen player always keeps the sung lines: its sheet is the whole
          // picture, and the setting only trims the panels.
          ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lyrics-past"), self.show_past_lines || self.fullscreen));
@@ -13807,7 +13992,7 @@ index 252e6b9..ecefa95 100644
          // Once now playing has slid all the way up it hides everything but the player
          // bar, so the pages and the full-screen background under it aren't drawn.
          let covered = !self.fullscreen && np >= 1.0;
-@@ -2140,32 +2611,16 @@ impl eframe::App for App {
+@@ -2140,32 +2615,16 @@ impl eframe::App for App {
                  .exact_size(self.bar_height())
                  .frame(egui::Frame::new())
                  .show_separator_line(false)
@@ -13848,7 +14033,7 @@ index 252e6b9..ecefa95 100644
              let section = ui.available_rect_before_wrap();
              let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
              if q > 0.01 {
-@@ -2173,7 +2628,7 @@ impl eframe::App for App {
+@@ -2173,7 +2632,7 @@ impl eframe::App for App {
                      .exact_size(380.0 * q)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -13857,7 +14042,7 @@ index 252e6b9..ecefa95 100644
              }
              // The words of the song being played, beside the page: opening the lyrics
              // leaves what you were looking at where it was.
-@@ -2183,16 +2638,18 @@ impl eframe::App for App {
+@@ -2183,16 +2642,18 @@ impl eframe::App for App {
                      .exact_size(380.0 * l)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -13879,7 +14064,7 @@ index 252e6b9..ecefa95 100644
                      bottom: 0,
                  }))
                  .show(ui, |ui| {
-@@ -2208,9 +2665,17 @@ impl eframe::App for App {
+@@ -2208,9 +2669,17 @@ impl eframe::App for App {
                  .order(egui::Order::Middle)
                  .show(&ctx, |ui| {
                      ui.scope_builder(egui::UiBuilder::new().max_rect(strip).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
@@ -13897,7 +14082,7 @@ index 252e6b9..ecefa95 100644
          }
          if np > 0.001 {
              let pages = theme::set_mode(&ctx, false);
-@@ -2221,17 +2686,34 @@ impl eframe::App for App {
+@@ -2221,17 +2690,34 @@ impl eframe::App for App {
          lyrics_share::show(&ctx, &mut self.lyrics_share);
          notes::card(self, &ctx);
          notes::dialog(self, &ctx);
@@ -13933,7 +14118,7 @@ index 252e6b9..ecefa95 100644
  
          if dev_var("YTM_THEME_TOUR").is_some() {
              self.theme_tour(&ctx, now);
-@@ -2374,6 +2856,7 @@ impl eframe::App for App {
+@@ -2374,6 +2860,7 @@ impl eframe::App for App {
              }
          }
          storage.set_string("playlist_order", self.playlist_order.join("\n"));
@@ -13941,7 +14126,7 @@ index 252e6b9..ecefa95 100644
          storage.set_string("hidden_playlists", self.hidden_playlists.iter().cloned().collect::<Vec<_>>().join("\n"));
          storage.set_string("fav_artists", self.fav_artists.iter().cloned().collect::<Vec<_>>().join("\n"));
          // Pretend versions (dev hook) mustn't decide the real "what's new".
-@@ -2392,7 +2875,35 @@ impl eframe::App for App {
+@@ -2392,7 +2879,35 @@ impl eframe::App for App {
              storage.set_string("font", theme::font_choice());
          }
          storage.set_string("anim_bg", b(self.anim_bg));
@@ -13977,7 +14162,7 @@ index 252e6b9..ecefa95 100644
          storage.set_string("reactive_bg", b(self.reactive_bg));
          storage.set_string("disable_blur", b(self.disable_blur));
          storage.set_string("animated_artwork", b(self.animated_artwork));
-@@ -2491,11 +3002,8 @@ fn relaunch() {
+@@ -2491,11 +3006,8 @@ fn relaunch() {
      log::info!("restarting");
      #[cfg(windows)]
      {
@@ -13991,7 +14176,7 @@ index 252e6b9..ecefa95 100644
      }
      #[cfg(target_os = "linux")]
      {
-@@ -2543,6 +3051,112 @@ struct PlayingAs {
+@@ -2543,6 +3055,112 @@ struct PlayingAs {
  }
  
  
@@ -14104,7 +14289,7 @@ index 252e6b9..ecefa95 100644
  /// A restored window size can exceed the monitor (e.g. saved after maximizing),
  /// leaving the player bar partly off-screen. Once at startup, maximize instead.
  fn fit_window_to_monitor(ctx: &egui::Context) {
-@@ -2639,7 +3253,7 @@ pub use crate::model::shuffle;
+@@ -2639,7 +3257,7 @@ pub use crate::model::shuffle;
  /// can't change while running, and the check touches the disk, so it runs once.
  fn updatable() -> bool {
      static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -16217,10 +16402,10 @@ index 0000000..7b26eb6
 +}
 diff --git a/src/ui/onboarding.rs b/src/ui/onboarding.rs
 new file mode 100644
-index 0000000..016b24f
+index 0000000..4197645
 --- /dev/null
 +++ b/src/ui/onboarding.rs
-@@ -0,0 +1,323 @@
+@@ -0,0 +1,359 @@
 +//! The first launch, and only the first: a welcome, the terms of use, an offer to bring
 +//! playlists over from Spotify (with or without a YouTube Music account), the outline style,
 +//! and a name and photo.
@@ -16249,7 +16434,12 @@ index 0000000..016b24f
 +    importing: bool,
 +    /// When the step on screen arrived (app time); 0 until its first frame.
 +    since: f64,
++    /// How tall the step's content was last frame; the card fits itself to it.
++    content_h: f32,
 +}
++
++/// The room between the card's edge and what it holds.
++const PAD: f32 = 32.0;
 +
 +const TERMS: &[&str] = &[
 +    "Seven is a free, open-source music app made by the community. It is a third-party app: it is not made by, affiliated with or endorsed by YouTube, YouTube Music, Spotify, Google or any other service it can connect to. Everything you play comes from those services, and it belongs to its owners.",
@@ -16266,7 +16456,8 @@ index 0000000..016b24f
 +    if st.since == 0.0 {
 +        st.since = now;
 +    }
-+    let (step, since) = (st.step, st.since);
++    let (step, since, content_h) = (st.step, st.since, st.content_h);
++    let transfer_open = step == Step::Import && st.importing;
 +    let k = theme::ease_out(((now - since) / 0.45) as f32);
 +    if k < 1.0 {
 +        ctx.request_repaint();
@@ -16282,45 +16473,69 @@ index 0000000..016b24f
 +        // no close mark and no minimize: the flow is gone only once it is finished.
 +        let (rect, _scrim) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
 +        ui.painter().rect_filled(rect, 0.0, theme::shade(0.55));
-+        // A dialog, on the large side, and never bigger than the window.
-+        let card = Rect::from_center_size(rect.center() + vec2(0.0, 10.0), vec2((rect.width() - 48.0).min(860.0), (rect.height() - 110.0).min(640.0)).max(vec2(280.0, 320.0)));
++        // A compact card that fits what it holds; only the transfer takes the large size.
++        let max = vec2(rect.width() - 48.0, rect.height() - 80.0).max(vec2(280.0, 320.0));
++        let (want_w, want_h) = if transfer_open { (860.0, 640.0) } else { (460.0, if content_h > 0.0 { content_h + 2.0 * PAD } else { 420.0 }) };
++        let w = ctx.animate_value_with_time(egui::Id::new("onboarding-w"), f32::min(want_w, max.x), 0.28);
++        let h = ctx.animate_value_with_time(egui::Id::new("onboarding-h"), f32::min(want_h, max.y), 0.28);
++        let card = Rect::from_center_size(rect.center() + vec2(0.0, 10.0), vec2(w, h));
 +        // The same card as every other dialog (`notes::surface`): the same grey, the same
-+        // soft shadow, corners and thin outline.
-+        ui.painter().add(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: theme::shade(0.55) }.as_shape(card, 16.0));
-+        ui.painter().rect_filled(card, 16.0, Color32::from_gray(28));
-+        ui.painter().rect_stroke(card, 16.0, egui::Stroke::new(1.0, Color32::from_gray(44)), egui::StrokeKind::Inside);
-+        let col = card.shrink2(vec2(48.0, 40.0));
-+        let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(col).layout(egui::Layout::top_down(egui::Align::Min)));
++        // soft shadow and thin outline.
++        ui.painter().add(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: theme::shade(0.55) }.as_shape(card, 24.0));
++        ui.painter().rect_filled(card, 24.0, Color32::from_gray(28));
++        ui.painter().rect_stroke(card, 24.0, egui::Stroke::new(1.0, Color32::from_gray(44)), egui::StrokeKind::Inside);
++        if transfer_open {
++            let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(card).layout(egui::Layout::top_down(egui::Align::Min)));
++            cu.set_clip_rect(card.shrink(1.0));
++            if import(app, &mut cu, card, now) {
++                go = Some(Step::Outline);
++            }
++            return;
++        }
++        let room = max.y - 2.0 * PAD;
++        let col = Rect::from_min_size(card.min + vec2(PAD, PAD), vec2(card.width() - 2.0 * PAD, room));
++        let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(col).layout(egui::Layout::top_down(egui::Align::Center)));
 +        cu.set_clip_rect(card.shrink(1.0));
 +        cu.multiply_opacity(k);
-+        match step {
-+            Step::Welcome => {
-+                welcome(&mut cu, col, now);
-+                // Anywhere on the card goes on.
-+                if ui.interact(card, egui::Id::new("onboarding-welcome"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-+                    go = Some(Step::Terms);
++        // Scrolls only in a window too short for the step.
++        let out = egui::ScrollArea::vertical().id_salt("onboarding-step").max_height(room).auto_shrink([false, true]).show(&mut cu, |ui| {
++            ui.spacing_mut().item_spacing.y = 0.0;
++            dots(ui, step);
++            ui.add_space(20.0);
++            match step {
++                Step::Welcome => {
++                    if welcome(ui) {
++                        go = Some(Step::Terms);
++                    }
++                }
++                Step::Terms => {
++                    if terms(ui) {
++                        go = Some(Step::Import);
++                    }
++                }
++                Step::Import => {
++                    if import(app, ui, card, now) {
++                        go = Some(Step::Outline);
++                    }
++                }
++                Step::Outline => {
++                    if outline(app, ui) {
++                        go = Some(Step::Profile);
++                    }
++                }
++                Step::Profile => {
++                    if profile(app, ui) {
++                        finish = true;
++                    }
 +                }
 +            }
-+            Step::Terms => {
-+                if terms(&mut cu) {
-+                    go = Some(Step::Import);
-+                }
-+            }
-+            Step::Import => {
-+                if import(app, &mut cu, card, now) {
-+                    go = Some(Step::Outline);
-+                }
-+            }
-+            Step::Outline => {
-+                if outline(app, &mut cu) {
-+                    go = Some(Step::Profile);
-+                }
-+            }
-+            Step::Profile => {
-+                if profile(app, &mut cu) {
-+                    finish = true;
-+                }
-+            }
++        });
++        let measured = out.content_size.y.ceil();
++        if let Some(s) = app.onboard.as_mut()
++            && (s.content_h - measured).abs() > 0.5
++        {
++            s.content_h = measured;
++            ctx.request_repaint();
 +        }
 +    });
 +    theme::set_mode(ctx, pages_light);
@@ -16335,46 +16550,65 @@ index 0000000..016b24f
 +    }
 +}
 +
-+fn welcome(ui: &mut Ui, col: Rect, now: f64) {
-+    // The three lines at the foot of the card, and above them the logo, "Welcome to" and
-+    // "Seven", stacked with real gaps and centred in the room that is left. Each is placed
-+    // from the measured height of the one above, so they can no longer run into each other.
-+    let hello = ui.painter().layout_no_wrap("Welcome to".to_owned(), theme::semibold(24.0), theme::text_dim());
-+    let name = ui.painter().layout_no_wrap("Seven".to_owned(), theme::bold(92.0), theme::text());
-+    let foot = col.bottom() - 52.0 - 36.0;
-+    let room = (foot - col.top()).max(0.0);
-+    let (gap_mark, gap_words) = (26.0, 4.0);
-+    let words = hello.size().y + gap_words + name.size().y;
-+    let size = (room - words - gap_mark - 16.0).clamp(56.0, 140.0);
-+    let total = size + gap_mark + words;
-+    let top = col.top() + ((room - total) * 0.5).max(0.0);
-+    super::shell::mark(ui, Rect::from_min_size(pos2(col.left(), top), vec2(size, size)), Color32::from_white_alpha(235));
-+    let y = top + size + gap_mark;
-+    ui.painter().galley(pos2(col.left() + 2.0, y), hello.clone(), theme::text_dim());
-+    // The big word has some air above its letters of its own, so it sits a little closer.
-+    ui.painter().galley(pos2(col.left() - 3.0, y + hello.size().y + gap_words - 10.0), name, theme::text());
-+    ui.painter().text(pos2(col.left(), col.bottom() - 52.0), Align2::LEFT_BOTTOM, "Let's start listening!", theme::bold(26.0), theme::text());
-+    // The hint breathes, so it reads as something to press.
-+    let a = 0.55 + 0.25 * ((now * 2.4).sin() as f32);
-+    ui.painter().text(pos2(col.left(), col.bottom() - 26.0), Align2::LEFT_BOTTOM, "Click anywhere to continue", theme::regular(14.0), theme::with_alpha(theme::text_dim(), a));
-+    ui.ctx().request_repaint();
++/// Which of the five steps this is.
++fn dots(ui: &mut Ui, step: Step) {
++    let (row, _) = ui.allocate_exact_size(vec2(5.0 * 6.0 + 14.0 + 4.0 * 6.0, 6.0), Sense::hover());
++    let mut x = row.left();
++    for i in 0..5 {
++        let here = i == step as usize;
++        let w = if here { 20.0 } else { 6.0 };
++        ui.painter().rect_filled(Rect::from_min_size(pos2(x, row.top()), vec2(w, 6.0)), 3.0, theme::with_alpha(theme::text(), if here { 1.0 } else { 0.22 }));
++        x += w + 6.0;
++    }
++}
++
++/// The step's title with the line under it, centred.
++fn head(ui: &mut Ui, title: &str, line: &str) {
++    ui.label(RichText::new(title).font(theme::bold(26.0)).color(theme::text()));
++    ui.add_space(10.0);
++    ui.label(RichText::new(line).font(theme::regular(14.0)).color(theme::text_dim()));
++}
++
++/// A button the width of the card: filled when it is the way on, bare text otherwise.
++fn wide(ui: &mut Ui, label: &str, primary: bool) -> bool {
++    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
++    let resp = widgets::named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
++    let hover = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() && ui.is_enabled(), 0.15);
++    let (fill, fg) = if primary { (theme::lerp_color(Color32::from_gray(240), Color32::WHITE, hover), Color32::from_gray(12)) } else { (theme::glass(0.08 * hover), theme::text_dim()) };
++    ui.painter().rect_filled(rect, 23.0, fill);
++    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, theme::semibold(15.0), fg);
++    resp.clicked()
++}
++
++/// A line of text that is pressed like a button.
++fn link(ui: &mut Ui, label: &str) -> bool {
++    let resp = ui.add(egui::Label::new(RichText::new(label).font(theme::semibold(13.5)).color(theme::text_dim())).sense(Sense::click()));
++    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
++}
++
++fn welcome(ui: &mut Ui) -> bool {
++    ui.add_space(18.0);
++    let (mark, _) = ui.allocate_exact_size(vec2(108.0, 108.0), Sense::hover());
++    super::shell::mark(ui, mark, Color32::from_white_alpha(235));
++    ui.add_space(26.0);
++    head(ui, "Welcome to Seven", "Let's start listening!");
++    ui.add_space(30.0);
++    wide(ui, "Get started", true)
 +}
 +
 +/// The terms and the box that agrees to them. True when it is time for the next step.
 +fn terms(ui: &mut Ui) -> bool {
-+    ui.add_space(8.0);
-+    ui.label(RichText::new("Terms of Use").font(theme::bold(32.0)).color(theme::text()));
-+    ui.add_space(4.0);
-+    ui.label(RichText::new("Updated Nov 29, 2026").font(theme::regular(13.0)).color(theme::text_faint()));
-+    ui.add_space(14.0);
-+    let h = (ui.available_height() - 150.0).clamp(140.0, 360.0);
-+    egui::Frame::new().fill(theme::glass(0.06)).corner_radius(16.0).inner_margin(egui::Margin::symmetric(18, 14)).show(ui, |ui| {
-+        ui.set_width(ui.available_width());
-+        egui::ScrollArea::vertical().max_height(h).auto_shrink([false, false]).show(ui, |ui| {
-+            for p in TERMS {
-+                ui.label(RichText::new(*p).font(theme::regular(13.5)).color(theme::text_dim()));
-+                ui.add_space(10.0);
-+            }
++    head(ui, "Terms of Use", "Updated Nov 29, 2026");
++    ui.add_space(16.0);
++    egui::Frame::new().fill(theme::glass(0.06)).corner_radius(14.0).inner_margin(egui::Margin::symmetric(16, 14)).show(ui, |ui| {
++        ui.vertical(|ui| {
++            ui.set_width(ui.available_width());
++            egui::ScrollArea::vertical().id_salt("onboarding-terms").max_height(190.0).auto_shrink([false, false]).show(ui, |ui| {
++                for p in TERMS {
++                    ui.label(RichText::new(*p).font(theme::regular(13.0)).color(theme::text_dim()));
++                    ui.add_space(10.0);
++                }
++            });
 +        });
 +    });
 +    ui.add_space(16.0);
@@ -16386,7 +16620,9 @@ index 0000000..016b24f
 +        agreed = !agreed;
 +        ui.ctx().data_mut(|d| d.insert_temp(id, agreed));
 +    }
-+    let boxr = Rect::from_center_size(pos2(row.left() + 11.0, row.center().y), vec2(20.0, 20.0));
++    let words = ui.painter().layout_no_wrap("I've read all of this and agree".to_owned(), theme::regular(14.0), theme::text());
++    let left = row.center().x - (20.0 + 12.0 + words.size().x) / 2.0;
++    let boxr = Rect::from_center_size(pos2(left + 10.0, row.center().y), vec2(20.0, 20.0));
 +    let on = theme::anim_bool(ui.ctx(), id.with("on"), agreed, 0.15);
 +    ui.painter().rect_filled(boxr, 6.0, theme::with_alpha(theme::text(), 0.10 + 0.9 * on));
 +    if on > 0.01 {
@@ -16395,13 +16631,11 @@ index 0000000..016b24f
 +        ui.painter().line_segment([c + vec2(-4.5, 0.5), c + vec2(-1.5, 3.5)], s);
 +        ui.painter().line_segment([c + vec2(-1.5, 3.5), c + vec2(4.5, -3.5)], s);
 +    }
-+    ui.painter().text(pos2(boxr.right() + 12.0, row.center().y), Align2::LEFT_CENTER, "I've read all of this and agree", theme::regular(14.0), theme::text());
++    ui.painter().galley(pos2(boxr.right() + 12.0, row.center().y - words.size().y / 2.0), words, theme::text());
 +    ui.add_space(14.0);
 +    let mut next = false;
 +    ui.add_enabled_ui(agreed, |ui| {
-+        if widgets::pill(ui, "Continue", None, true).clicked() {
-+            next = true;
-+        }
++        next = wide(ui, "Continue", true);
 +    });
 +    next
 +}
@@ -16410,18 +16644,19 @@ index 0000000..016b24f
 +fn import(app: &mut App, ui: &mut Ui, screen: Rect, now: f64) -> bool {
 +    let importing = app.onboard.as_ref().is_some_and(|s| s.importing);
 +    if !importing {
-+        ui.add_space(8.0);
-+        ui.label(RichText::new("Bring your music with you").font(theme::bold(32.0)).color(theme::text()));
-+        ui.add_space(10.0);
-+        ui.label(RichText::new("Do you want to import your playlists from Spotify? Public playlists need no Spotify account: paste the link. You don't need a YouTube Music account either: without one, the playlists are saved in the app, and you can send them to your account later.").font(theme::regular(15.0)).color(theme::text_dim()));
-+        ui.add_space(22.0);
-+        if widgets::pill(ui, "Yes, import now", Some(icon::UPLOAD), true).clicked() {
-+            if let Some(s) = app.onboard.as_mut() {
-+                s.importing = true;
-+            }
++        let (tile, _) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::hover());
++        ui.painter().rect_filled(tile, 22.0, theme::glass(0.08));
++        ui.painter().text(tile.center(), Align2::CENTER_CENTER, icon::LIST_MUSIC, theme::icon_font(32.0), theme::text());
++        ui.add_space(20.0);
++        head(ui, "Bring your music with you", "Import your Spotify playlists by pasting a link. Public playlists need no account, and without a YouTube Music account they are saved in the app.");
++        ui.add_space(26.0);
++        if wide(ui, "Yes, import now", true)
++            && let Some(s) = app.onboard.as_mut()
++        {
++            s.importing = true;
 +        }
-+        ui.add_space(8.0);
-+        return widgets::pill(ui, "Skip for now", None, false).clicked();
++        ui.add_space(6.0);
++        return wide(ui, "Skip for now", false);
 +    }
 +    // The transfer itself, in the window's width, with a way on that is always in reach.
 +    let bar_h = 64.0;
@@ -16450,33 +16685,23 @@ index 0000000..016b24f
 +/// is the same setting as Settings > Appearance > Outline. True when it is time for the next step.
 +fn outline(app: &mut App, ui: &mut Ui) -> bool {
 +    const STYLES: [&str; 4] = ["Default", "Specular 26", "Specular 27", "No outline"];
-+    let mut next = false;
-+    // Scrolls only when the window is too short for the samples and the button.
-+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-+        ui.add_space(8.0);
-+        ui.label(RichText::new("Choose your outline style").font(theme::bold(32.0)).color(theme::text()));
-+        ui.add_space(8.0);
-+        ui.label(RichText::new("The edge of the tab rail, the player, notifications, menus and the dynamic island. You can change it later in Settings > Appearance.").font(theme::regular(15.0)).color(theme::text_dim()));
-+        ui.add_space(22.0);
-+        let gap = 12.0;
-+        let width = ui.available_width();
-+        let cols: usize = if width >= 620.0 { 4 } else { 2 };
-+        let tile_w = ((width - gap * (cols as f32 - 1.0)) / cols as f32).floor();
-+        for row in 0..STYLES.len().div_ceil(cols) {
-+            ui.horizontal(|ui| {
-+                ui.spacing_mut().item_spacing.x = gap;
-+                for i in (row * cols)..((row + 1) * cols).min(STYLES.len()) {
-+                    if outline_tile(ui, vec2(tile_w, 132.0), i as u8, STYLES[i], app.outline_style == i as u8) {
-+                        app.outline_style = i as u8;
-+                    }
++    head(ui, "Choose your outline style", "You can change it later in Settings > Appearance.");
++    ui.add_space(20.0);
++    let gap = 10.0;
++    let tile_w = ((ui.available_width() - gap) / 2.0).floor();
++    for row in 0..2 {
++        ui.horizontal(|ui| {
++            ui.spacing_mut().item_spacing.x = gap;
++            for i in row * 2..row * 2 + 2 {
++                if outline_tile(ui, vec2(tile_w, 108.0), i as u8, STYLES[i], app.outline_style == i as u8) {
++                    app.outline_style = i as u8;
 +                }
-+            });
-+            ui.add_space(gap);
-+        }
-+        ui.add_space(14.0);
-+        next = widgets::pill(ui, "Continue", None, true).clicked();
-+    });
-+    next
++            }
++        });
++        ui.add_space(gap);
++    }
++    ui.add_space(14.0);
++    wide(ui, "Continue", true)
 +}
 +
 +/// One sample: a small player capsule wearing the style, with its name under it. True when picked.
@@ -16490,7 +16715,7 @@ index 0000000..016b24f
 +    painter.rect_filled(tile, 14.0, theme::glass(0.05 + 0.04 * hover + 0.09 * on));
 +
 +    // The sample itself, filled like the real bars so each edge looks as it will.
-+    let pill = Rect::from_center_size(pos2(tile.center().x, tile.top() + 48.0), vec2(tile.width() - 32.0, 46.0));
++    let pill = Rect::from_center_size(pos2(tile.center().x, tile.top() + 40.0), vec2(tile.width() - 32.0, 44.0));
 +    painter.rect_filled(pill, 23.0, Color32::from_rgba_unmultiplied(19, 19, 19, 240));
 +    match style {
 +        0 => {
@@ -16510,7 +16735,7 @@ index 0000000..016b24f
 +    let name = painter.layout_no_wrap(label.to_owned(), theme::semibold(13.5), theme::text());
 +    let row_w = 14.0 + 8.0 + name.size().x;
 +    let left = tile.center().x - row_w / 2.0;
-+    let y = tile.bottom() - 28.0;
++    let y = tile.bottom() - 22.0;
 +    painter.circle_stroke(pos2(left + 7.0, y), 6.5, egui::Stroke::new(1.5, theme::with_alpha(theme::text(), 0.35 + 0.65 * on)));
 +    if on > 0.01 {
 +        painter.circle_filled(pos2(left + 7.0, y), 3.5 * on, theme::text());
@@ -16521,28 +16746,24 @@ index 0000000..016b24f
 +
 +/// The name Home greets, and the photo. True when the flow is over.
 +fn profile(app: &mut App, ui: &mut Ui) -> bool {
-+    ui.add_space(8.0);
-+    ui.label(RichText::new("Make it yours").font(theme::bold(32.0)).color(theme::text()));
-+    ui.add_space(8.0);
-+    ui.label(RichText::new("Pick a photo and the name Seven greets you with. You can change both later in Settings.").font(theme::regular(15.0)).color(theme::text_dim()));
-+    ui.add_space(24.0);
-+    let (disc, _) = ui.allocate_exact_size(vec2(112.0, 112.0), Sense::hover());
++    let (disc, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
 +    super::fx::avatar(app, ui, disc);
-+    ui.add_space(16.0);
-+    ui.horizontal(|ui| {
-+        if widgets::pill(ui, "Choose photo", Some(icon::UPLOAD), false).clicked() {
-+            super::fx::pick_photo(app.backend.data_dir());
-+        }
-+        if super::fx::has_photo(app.backend.data_dir()) && widgets::pill(ui, "Use account photo", None, false).clicked() {
++    ui.add_space(12.0);
++    if link(ui, "Choose photo") {
++        super::fx::pick_photo(app.backend.data_dir());
++    }
++    if super::fx::has_photo(app.backend.data_dir()) {
++        ui.add_space(6.0);
++        if link(ui, "Use account photo") {
 +            super::fx::clear_photo(app.backend.data_dir());
 +        }
-+    });
++    }
 +    ui.add_space(18.0);
-+    ui.label(RichText::new("Your name").font(theme::semibold(13.5)).color(theme::text_dim()));
-+    ui.add_space(6.0);
++    head(ui, "Make it yours", "Pick a photo and the name Seven greets you with. You can change both later in Settings.");
++    ui.add_space(18.0);
 +    pages::settings_field(ui, &mut app.display_name, "Your name", 24);
-+    ui.add_space(26.0);
-+    widgets::pill(ui, "Start listening", Some(icon::PLAY), true).clicked()
++    ui.add_space(24.0);
++    wide(ui, "Start listening", true)
 +}
 diff --git a/src/ui/pages.rs b/src/ui/pages.rs
 index 899a3c7..2650bbe 100644

@@ -1,3 +1,12 @@
+## Compact onboarding
+
+- Setup is now a small centered card that fits each step, with the Seven logo, step dots and full-width buttons. It grows only while importing from Spotify.
+
+## Dynamic island
+
+- The island's right-click and three-dot menu is now the same song menu as in the app, with "Hide dynamic island" at the top.
+- Fixed letters going missing in the island's titles, lyrics and menu.
+
 ## Glass clock
 
 - With Specular 26 or Specular 27, the digits in Clock mode are see-through glass with the same lit edge. Default and No outline keep the solid white digits.
