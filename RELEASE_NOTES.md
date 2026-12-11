@@ -1,3 +1,8 @@
+## No flicker when maximized
+
+- The screen no longer flashes when the window is maximized and you press the Windows key, open the Start menu, use Alt+Tab or change the volume with the keyboard (F7/F8). It is always on now, so there is nothing to switch.
+- Removed: Settings > Window > Fix flicker.
+
 ## Settings in groups
 
 - Settings now opens on your card (songs played, minutes, liked songs, top artist), with one glass tile for each group underneath, one to a line, Account first: Appearance, Discord, Discord card, Last.fm and all the others.
