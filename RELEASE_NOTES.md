@@ -1,3 +1,33 @@
+## Thinner Clock mode seek bar
+
+- The seek bar in Clock mode is thin until the pointer is on it.
+
+## When the dynamic island appears
+
+- It no longer flashes at startup, and only appears after a song has actually played.
+- Paused from the island, it stays for 30 seconds. Paused from the app (or media keys), it hides until the music plays again.
+
+## Open the island by click
+
+- New "Open on hover" setting under Dynamic island (on by default). Off: the island opens when clicked, and a click on the open card brings Seven up.
+
+## Dynamic island outline
+
+- The island now has its own Outline setting (Default, Specular 26, Specular 27, No outline), plus "Follow the general outline" (off by default). Appearance > Outline has a shortcut to it.
+
+## Output in the island menu
+
+- "Output" under "Hide dynamic island" lists the same devices as the output button in the full player.
+
+## Weekly recap
+
+- A "Weekly recap" button on the card at the top of Settings, and a card on Home once a new week begins: time listened, plays, artists, top songs, top artist and a bar for each day, with Save image.
+- The recap counts listening from this version on.
+
+## Settings card outline
+
+- The card at the top of Settings and its four boxes now follow Specular 26 and Specular 27.
+
 ## Compact onboarding
 
 - Setup is now a small centered card that fits each step, with the Seven logo, step dots and full-width buttons. It grows only while importing from Spotify.
