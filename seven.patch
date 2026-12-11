@@ -7539,6 +7539,352 @@ index 00222bc..2787b9c 100644
                  }
                  anyhow::bail!("the addon refused the request (sign-in required)");
              }
+diff --git a/src/i18n.rs b/src/i18n.rs
+new file mode 100644
+index 0000000..713aa16
+--- /dev/null
++++ b/src/i18n.rs
+@@ -0,0 +1,340 @@
++//! The app's language. UI text stays English in the code; the drawing helpers pass it
++//! through `t`, which swaps in Indonesian. Text without an entry stays English.
++
++use std::collections::HashMap;
++use std::sync::OnceLock;
++use std::sync::atomic::{AtomicBool, Ordering};
++
++/// The languages offered: the saved key and the name shown. The index is `App::language`.
++pub const CHOICES: [(&str, &str); 2] = [("en", "English"), ("id", "Indonesia")];
++
++static INDONESIAN: AtomicBool = AtomicBool::new(false);
++
++pub fn set(choice: u8) {
++    INDONESIAN.store(choice == 1, Ordering::Relaxed);
++}
++
++/// The saved choice, or the computer's own language until one has been made.
++pub fn initial(saved: Option<&str>) -> u8 {
++    CHOICES.iter().position(|(k, _)| Some(*k) == saved).map_or_else(|| u8::from(system_is_indonesian()), |i| i as u8)
++}
++
++/// Read once: Windows applies a new display language only after signing in again.
++fn system_is_indonesian() -> bool {
++    static SYSTEM: OnceLock<bool> = OnceLock::new();
++    *SYSTEM.get_or_init(detect)
++}
++
++#[cfg(windows)]
++fn detect() -> bool {
++    #[link(name = "kernel32")]
++    unsafe extern "system" {
++        fn GetUserDefaultUILanguage() -> u16;
++    }
++    // SAFETY: takes no arguments and only returns a language id.
++    let id = unsafe { GetUserDefaultUILanguage() };
++    // Primary language 0x21 is Indonesian.
++    id & 0x3ff == 0x21
++}
++
++#[cfg(not(windows))]
++fn detect() -> bool {
++    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).is_some_and(|v| v.starts_with("id"))
++}
++
++pub fn t(text: &str) -> &str {
++    if !INDONESIAN.load(Ordering::Relaxed) {
++        return text;
++    }
++    static MAP: OnceLock<HashMap<&str, &str>> = OnceLock::new();
++    MAP.get_or_init(|| TABLE.iter().copied().collect()).get(text).copied().unwrap_or(text)
++}
++
++const TABLE: &[(&str, &str)] = &[
++    ("Language", "Bahasa"),
++    ("Choose the language of the app.", "Pilih bahasa aplikasi."),
++    ("Choose your language", "Pilih bahasa"),
++    ("Home", "Beranda"),
++    ("Search", "Cari"),
++    ("Library", "Pustaka"),
++    ("Settings", "Pengaturan"),
++    ("Good morning", "Selamat pagi"),
++    ("Good afternoon", "Selamat siang"),
++    ("Good evening", "Selamat sore"),
++    ("Good night", "Selamat malam"),
++    ("Jump back in", "Lanjutkan mendengarkan"),
++    ("Sunday", "Minggu"),
++    ("Monday", "Senin"),
++    ("Tuesday", "Selasa"),
++    ("Wednesday", "Rabu"),
++    ("Thursday", "Kamis"),
++    ("Friday", "Jumat"),
++    ("Saturday", "Sabtu"),
++    ("January", "Januari"),
++    ("February", "Februari"),
++    ("March", "Maret"),
++    ("May", "Mei"),
++    ("June", "Juni"),
++    ("July", "Juli"),
++    ("August", "Agustus"),
++    ("October", "Oktober"),
++    ("December", "Desember"),
++    ("Account", "Akun"),
++    ("Listening", "Riwayat dengar"),
++    ("Listen together", "Dengar bareng"),
++    ("Playback", "Pemutaran"),
++    ("Hi-res audio", "Audio hi-res"),
++    ("Downloads", "Unduhan"),
++    ("Lyrics", "Lirik"),
++    ("Signature", "Tanda tangan"),
++    ("Appearance", "Tampilan"),
++    ("Player appearance", "Tampilan pemutar"),
++    ("Window", "Jendela"),
++    ("Updates", "Pembaruan"),
++    ("Network", "Jaringan"),
++    ("Import", "Impor"),
++    ("Keyboard shortcuts", "Pintasan keyboard"),
++    ("About Seven", "Tentang Seven"),
++    ("You", "Kamu"),
++    ("Storage", "Penyimpanan"),
++    ("Diagnostics", "Diagnostik"),
++    ("24-hour clock", "Jam 24 jam"),
++    ("Animated artwork", "Gambar sampul bergerak"),
++    ("Animated background", "Latar bergerak"),
++    ("Auto updates", "Pembaruan otomatis"),
++    ("Autoplay", "Putar otomatis"),
++    ("Bit-perfect output", "Keluaran bit-perfect"),
++    ("Blurred carousel background", "Latar carousel blur"),
++    ("Check for updates", "Cek pembaruan"),
++    ("Clear cache", "Hapus cache"),
++    ("Clear junk", "Hapus sampah"),
++    ("Clock burn-in protection", "Perlindungan burn-in jam"),
++    ("Close to tray", "Tutup ke tray"),
++    ("Colour icons to the song", "Warna ikon mengikuti lagu"),
++    ("Crossfade length", "Durasi crossfade"),
++    ("Crossfade songs", "Crossfade antar lagu"),
++    ("Download folder", "Folder unduhan"),
++    ("Fix flicker", "Perbaiki kedip"),
++    ("Follow the general outline", "Ikuti garis tepi umum"),
++    ("Frame rate limit", "Batas frame rate"),
++    ("Gradient dynamic island", "Dynamic island gradasi"),
++    ("Gradient player background", "Latar pemutar gradasi"),
++    ("HD music videos", "Video musik HD"),
++    ("Hidden playlists", "Playlist tersembunyi"),
++    ("Home background follows the cover", "Latar Beranda mengikuti sampul"),
++    ("Lyrics in the island", "Lirik di island"),
++    ("Lyrics sources", "Sumber lirik"),
++    ("Match Windows volume", "Samakan volume Windows"),
++    ("Mode", "Mode"),
++    ("Music video backdrop", "Latar video musik"),
++    ("Name", "Nama"),
++    ("Old maximize player", "Pemutar penuh versi lama"),
++    ("Open on hover", "Buka saat disorot"),
++    ("Open the player when idle", "Buka pemutar saat diam"),
++    ("Outline", "Garis tepi"),
++    ("Dynamic island outline", "Garis tepi dynamic island"),
++    ("Output device", "Perangkat keluaran"),
++    ("Output", "Keluaran"),
++    ("Reverse the swipe direction", "Balik arah geser"),
++    ("Save a log", "Simpan log"),
++    ("Log files", "Berkas log"),
++    ("Scroll long titles on hover", "Gulir judul panjang saat disorot"),
++    ("Smooth animations", "Animasi halus"),
++    ("Swipe to change song in the player", "Geser untuk ganti lagu"),
++    ("Swipe to go back and forward", "Geser untuk kembali dan maju"),
++    ("Used by Seven", "Dipakai Seven"),
++    ("Version history", "Riwayat versi"),
++    ("Volume normalization", "Normalisasi volume"),
++    ("Volume bar", "Bilah volume"),
++    ("What's new", "Yang baru"),
++    ("Text size", "Ukuran teks"),
++    ("Translation", "Terjemahan"),
++    ("Add to playlist", "Tambah ke playlist"),
++    ("Add to queue", "Tambah ke antrean"),
++    ("Play next", "Putar berikutnya"),
++    ("View queue", "Lihat antrean"),
++    ("Start radio", "Mulai radio"),
++    ("Share song", "Bagikan lagu"),
++    ("Share", "Bagikan"),
++    ("Download", "Unduh"),
++    ("Show in folder", "Tampilkan di folder"),
++    ("Remove like", "Batal suka"),
++    ("Remove from playlist", "Hapus dari playlist"),
++    ("Remove from library", "Hapus dari pustaka"),
++    ("Remove from favourites", "Hapus dari favorit"),
++    ("Unpin from sidebar", "Lepas pin dari sidebar"),
++    ("Pin to sidebar", "Pin ke sidebar"),
++    ("Hide from sidebar", "Sembunyikan dari sidebar"),
++    ("Hide dynamic island", "Sembunyikan dynamic island"),
++    ("Sleep timer", "Timer tidur"),
++    ("Delete playlist", "Hapus playlist"),
++    ("Edit playlist", "Edit playlist"),
++    ("New playlist", "Playlist baru"),
++    ("Play", "Putar"),
++    ("Shuffle", "Acak"),
++    ("Shuffle play", "Putar acak"),
++    ("Download all songs", "Unduh semua lagu"),
++    ("Cancel", "Batal"),
++    ("Change", "Ubah"),
++    ("Close", "Tutup"),
++    ("Done", "Selesai"),
++    ("Later", "Nanti"),
++    ("Open", "Buka"),
++    ("Open folder", "Buka folder"),
++    ("Show", "Tampilkan"),
++    ("Show all", "Lihat semua"),
++    ("Read", "Baca"),
++    ("Check now", "Cek sekarang"),
++    ("Restart", "Mulai ulang"),
++    ("Restart to update", "Mulai ulang untuk update"),
++    ("Update now", "Update sekarang"),
++    ("Got it", "Mengerti"),
++    ("See all notes", "Lihat semua catatan"),
++    ("Try again", "Coba lagi"),
++    ("Sign out", "Keluar"),
++    ("Sign in with Google", "Masuk dengan Google"),
++    ("Connect", "Hubungkan"),
++    ("Disconnect", "Putuskan"),
++    ("Choose photo", "Pilih foto"),
++    ("Use account photo", "Pakai foto akun"),
++    ("Scan device", "Pindai perangkat"),
++    ("Playlists", "Playlist"),
++    ("Favourite Songs", "Lagu favorit"),
++    ("Songs", "Lagu"),
++    ("Albums", "Album"),
++    ("Artists", "Artis"),
++    ("Downloaded", "Terunduh"),
++    ("Uploads", "Unggahan"),
++    ("New", "Baru"),
++    ("Local", "Lokal"),
++    ("Transfer", "Transfer"),
++    ("Minimize", "Kecilkan"),
++    ("Save image", "Simpan gambar"),
++    ("Dismiss", "Abaikan"),
++    ("View", "Lihat"),
++    ("Keep playing similar songs when the queue ends.", "Lanjut putar lagu serupa saat antrean habis."),
++    ("Turn loud songs down to the same level, like streaming apps do.", "Samakan volume lagu yang keras, seperti aplikasi streaming."),
++    ("Space the volume slider out the way ears hear loudness, so quiet levels aren't squeezed into its first few pixels.", "Sebar slider volume sesuai cara telinga mendengar, agar level pelan tidak terhimpit."),
++    ("Where the music plays. If the chosen device isn't connected, Seven uses the Windows default until the device is back.", "Tempat musik diputar. Jika perangkat pilihan tidak tersambung, Seven memakai bawaan Windows."),
++    ("Blend the end of each song into the start of the next.", "Padukan akhir lagu dengan awal lagu berikutnya."),
++    ("Jump over talking, skits and sponsor breaks in music videos, as marked by the SponsorBlock community. Album songs don't have any.", "Lewati obrolan, adegan, dan sponsor di video musik, sesuai tanda komunitas SponsorBlock."),
++    ("Pause playback when a half-hour timer runs out, easing the volume down over its last 30 seconds instead of stopping mid-song.", "Jeda pemutaran setelah setengah jam, volume diturunkan pelan di 30 detik terakhir."),
++    ("Shape the sound from deep bass to treble, on everything Seven plays. Only what you hear changes: not downloads, or what others in a jam hear.", "Atur suara dari bass sampai treble. Hanya yang kamu dengar yang berubah."),
++    ("Turn everything down by as much as the bands boost, so loud songs are less likely to crackle.", "Turunkan semua suara sebesar penguatan band, agar lagu keras tidak pecah."),
++    ("Play YouTube audio immediately and upgrade to hi-res in the background, instead of waiting for the addon to answer first.", "Putar audio YouTube dulu, lalu naikkan ke hi-res di latar belakang."),
++    ("Japanese, Korean, Chinese, Cyrillic and other scripts in Latin letters. Timed with the lyrics when the source has it.", "Aksara Jepang, Korea, Cina, Kiril, dan lainnya dalam huruf Latin."),
++    ("Translated by Unison, or Google when it can't. Lyrics that ship their own translation use it.", "Diterjemahkan oleh Unison, atau Google jika tidak bisa. Terjemahan bawaan lirik dipakai dulu."),
++    ("Make the lyrics larger or smaller. Works on top of the theme's own size.", "Perbesar atau perkecil lirik, di atas ukuran bawaan tema."),
++    ("Enabled sources are shown in this order.", "Sumber yang aktif ditampilkan sesuai urutan ini."),
++    ("The island, small or open, wears the maximized player's gradient. Off keeps it solid OLED black.", "Island memakai gradasi pemutar penuh. Mati: hitam OLED polos."),
++    ("On: resting the pointer on the island opens it. Off: click the island to open it, and click the open card to bring Seven up.", "Hidup: sorot kursor untuk membuka island. Mati: klik untuk membuka."),
++    ("Show the line being sung in the small pill and the open card. Off shows the title and artist instead.", "Tampilkan lirik yang sedang dinyanyikan. Mati: judul dan artis."),
++    ("The edge of the island and its menu. Greyed while the island follows the general outline.", "Garis tepi island dan menunya. Nonaktif saat mengikuti garis tepi umum."),
++    ("On: the island wears the Outline chosen under Appearance.", "Hidup: island memakai Garis tepi dari menu Tampilan."),
++    ("Show the animated album-art background behind browse pages.", "Tampilkan sampul album bergerak di belakang halaman."),
++    ("A gradient of the carousel's cover colour behind Home. Off keeps it black.", "Gradasi warna sampul carousel di belakang Beranda. Mati: tetap hitam."),
++    ("A song title that doesn't fit slides to show its end while the pointer rests on it.", "Judul yang terpotong akan bergulir saat disorot kursor."),
++    ("Now Playing's flat background becomes a soft gradient of several colours taken from the cover. Off keeps it flat.", "Latar polos pemutar menjadi gradasi warna dari sampul."),
++    ("The Home carousel stands on its cover, blurred. Off uses the same soft multi-colour gradient as the player.", "Carousel Beranda memakai sampulnya yang diburamkan. Mati: gradasi warna lembut."),
++    ("While a song plays, the full Now Playing opens by itself once the pointer and keyboard have rested this long, from any page. Never turns it off.", "Saat lagu diputar, pemutar penuh terbuka sendiri setelah kursor dan keyboard diam selama ini."),
++    ("The time beside the player's buttons and on Home reads 13:05. Off uses 1:05 PM.", "Jam ditampilkan 13:05. Mati: 1:05 PM."),
++    ("Clock mode slowly shifts the clock, date and title a few points every minute so an OLED screen does not keep a ghost of it. Off keeps everything still.", "Mode Jam menggeser tampilan sedikit tiap menit agar layar OLED tidak membekas."),
++    ("Brings back the earlier Now Playing: glass buttons, cover reflection, left-aligned title, volume at the top right. Off is the minimal layout.", "Kembalikan tampilan pemutar penuh yang lama."),
++    ("The marks — play, shuffle, repeat, the progress bar — take the sleeve's colour. Off keeps the app's own.", "Tombol dan bilah progres mengikuti warna sampul. Mati: warna aplikasi."),
++    ("Replaces the GPU shader blur behind pages with a flat ambient tint. Much lighter on an integrated GPU: less heat, less battery, a lower fan.", "Ganti blur GPU dengan warna polos. Jauh lebih ringan dan hemat daya."),
++    ("For the whole app and the lyrics. Any font installed on this PC works, e.g. one made for your language.", "Untuk seluruh aplikasi dan lirik. Semua font di PC ini bisa dipakai."),
++    ("Ask for the music video at up to 1080p rather than 720p. The clip comes down whole before the first picture shows, so the higher picture is a longer wait and a bigger file in the cache.", "Minta video musik hingga 1080p. Video diunduh penuh sebelum tampil."),
++    ("The song's video stands behind the player as soon as it opens, rather than only when the V key is pressed. The key still works either way.", "Video lagu langsung tampil saat pemutar dibuka, tanpa menekan V."),
++    ("Show the volume slider under the transport and beside the player bar. Off gives the room back on small screens.", "Tampilkan slider volume. Mati: ruang lebih lega di layar kecil."),
++    ("Apple's moving album covers in Now Playing, the player and the tiles on Home. Costs memory while a song plays, and gives it back when the song ends.", "Sampul album bergerak ala Apple. Memakai memori saat lagu diputar."),
++    ("Keep the lines already sung above the one being sung, the way am-lyrics shows them. Off, only the current line and what's next stay on the sheet.", "Baris lirik yang sudah dinyanyikan tetap terlihat."),
++    ("The album art slowly drifts behind everything.", "Sampul album bergerak pelan di belakang semuanya."),
++    ("Draw animations at your screen's full refresh rate instead of 15 to 30 frames a second. Smoother, but uses more CPU and GPU; turn it off on a slow PC or to save battery.", "Animasi mengikuti refresh rate layar. Lebih halus, tapi lebih berat."),
++    ("Thin bars on either side of the player that move with the audio level. Asks for a few extra frames a second while music plays.", "Bilah tipis di sisi pemutar yang bergerak mengikuti suara."),
++    ("The background swells with the beat.", "Latar mengembang mengikuti ketukan."),
++    ("Show the codec, sample rate and bitrate of what's playing at the foot of the cover in Now Playing, whatever the source.", "Tampilkan codec, sample rate, dan bitrate di bawah sampul."),
++    ("Clicking × hides the window and keeps the music playing. Click the tray icon to bring it back, or right-click it to quit.", "Klik × menyembunyikan jendela, musik tetap diputar. Klik ikon tray untuk kembali."),
++    ("Two fingers across the touchpad go back (right) and forward (left), as in a browser. A carousel that scrolls sideways keeps its own swipes.", "Geser dua jari di touchpad untuk kembali (kanan) atau maju (kiri)."),
++    ("In Now Playing, two fingers across the touchpad play the previous song (right) or the next one (left).", "Di pemutar penuh, geser dua jari untuk lagu sebelumnya (kanan) atau berikutnya (kiri)."),
++    ("For touchpads set to natural scrolling the other way round: right goes forward, left goes back.", "Untuk touchpad dengan arah gulir terbalik: kanan maju, kiri kembali."),
++    ("The app draws with the new renderer from the next start.", "Renderer baru dipakai mulai saat aplikasi dibuka lagi."),
++    ("Writes what the app is doing to a file, to help find a bug. Off by default, so nothing extra runs in the background. Turn it on, repeat the problem, then open the folder below.", "Catat aktivitas aplikasi ke berkas untuk mencari bug. Bawaan mati."),
++    ("Opens the folder with seven.log (this session) and seven.prev.log (the one before). Send them when something misbehaves, such as a seek that lands in the wrong place.", "Buka folder berisi seven.log dan seven.prev.log. Kirim jika ada masalah."),
++    ("Download a new version as soon as it's found. Turn it off and Seven only tells you about it, and waits for you to download it. Either way it only installs when you restart.", "Unduh versi baru begitu tersedia. Mati: Seven hanya memberi tahu."),
++    ("The release notes of the version you're running.", "Catatan rilis versi yang sedang dipakai."),
++    ("The notes of the last few releases together, handy if you skipped some versions.", "Catatan beberapa rilis terakhir, berguna jika melewatkan versi."),
++    ("Show what you're playing on your Discord profile.", "Tampilkan lagu yang diputar di profil Discord."),
++    ("Discord repeats the song, not the artist, beside your name in a channel.", "Discord menampilkan judul lagu, bukan artis, di samping namamu."),
++    ("Hi-Res, lossless and Dolby specs on the card's last line.", "Info Hi-Res, lossless, dan Dolby di baris terakhir kartu."),
++    ("The activity and its name.", "Aktivitas dan namanya."),
++    ("The verb shown above the card.", "Kata kerja di atas kartu."),
++    ("What follows the verb. Empty shows Seven.", "Teks setelah kata kerja. Kosong: Seven."),
++    ("You're offline", "Kamu sedang offline"),
++    ("You're back online", "Kamu online lagi"),
++    ("Your connection is working again.", "Koneksimu sudah kembali normal."),
++    ("Full release notes on GitHub", "Catatan rilis lengkap di GitHub"),
++    ("Loading release notes…", "Memuat catatan rilis…"),
++    ("Recent releases", "Rilis terbaru"),
++    ("Loading releases…", "Memuat daftar rilis…"),
++    ("There are no releases yet.", "Belum ada rilis."),
++    ("No notes for this release.", "Tidak ada catatan untuk rilis ini."),
++    ("Here's what changed.", "Inilah yang berubah."),
++    ("Press ? (or just the / key) any time to open or close this; a click anywhere closes it too. Change a key in Settings › Keyboard shortcuts.", "Tekan ? atau / untuk membuka atau menutup; klik di mana saja juga menutup. Ubah tombol di Pengaturan › Pintasan keyboard."),
++    ("Sign in to YouTube Music", "Masuk ke YouTube Music"),
++    ("Your week in music is ready", "Rangkuman musik mingguanmu siap"),
++    ("Your week in music", "Musik mingguanmu"),
++    ("Top songs", "Lagu teratas"),
++    ("Play a few songs and they will show up here.", "Putar beberapa lagu dan akan muncul di sini."),
++    ("Top artist", "Artis teratas"),
++    ("Save weekly recap", "Simpan rangkuman mingguan"),
++    ("By using Seven, you agree to all of this.", "Dengan memakai Seven, kamu menyetujui semua ini."),
++    ("Welcome to Seven", "Selamat datang di Seven"),
++    ("Let's start listening!", "Ayo mulai dengarkan!"),
++    ("Get started", "Mulai"),
++    ("Terms of Use", "Ketentuan Penggunaan"),
++    ("I've read all of this and agree", "Saya sudah membaca dan setuju"),
++    ("Continue", "Lanjut"),
++    ("Bring your music with you", "Bawa musikmu"),
++    ("Yes, import now", "Ya, impor sekarang"),
++    ("Skip for now", "Lewati dulu"),
++    ("Choose your outline style", "Pilih gaya garis tepi"),
++    ("You can change it later in Settings.", "Bisa diubah nanti di Pengaturan."),
++    ("Make it yours", "Jadikan milikmu"),
++    ("Pick a photo and the name Seven greets you with. You can change both later in Settings.", "Pilih foto dan nama sapaanmu. Keduanya bisa diubah nanti."),
++    ("Your name", "Namamu"),
++    ("Start listening", "Mulai dengarkan"),
++    ("No internet connection. Playing your downloaded songs instead; the music on this device is here too.", "Tidak ada internet. Memutar lagu unduhan; musik di perangkat juga tersedia."),
++    ("No internet connection. You can still play your downloads and the music on this device.", "Tidak ada internet. Unduhan dan musik di perangkat tetap bisa diputar."),
++    ("Play downloads", "Putar unduhan"),
++    ("Local music", "Musik lokal"),
++    ("Downloaded music", "Musik unduhan"),
++    ("Checking…", "Memeriksa…"),
++    ("Retry", "Coba lagi"),
++    ("NEW VERSION AVAILABLE", "VERSI BARU TERSEDIA"),
++    ("WHAT'S NEW", "YANG BARU"),
++    ("VERSION HISTORY", "RIWAYAT VERSI"),
++    ("The version you're running.", "Versi yang sedang dipakai."),
++    ("Show details", "Detail"),
++    ("Installed", "Terpasang"),
++    ("Newer", "Lebih baru"),
++    ("Go to", "Navigasi"),
++    ("Now playing", "Sedang diputar"),
++    ("Help", "Bantuan"),
++    ("Show or hide this card", "Tampilkan atau tutup kartu ini"),
++    ("Play / pause", "Putar / jeda"),
++    ("Next song", "Lagu berikutnya"),
++    ("Previous song", "Lagu sebelumnya"),
++    ("Volume up", "Volume naik"),
++    ("Volume down", "Volume turun"),
++    ("Mute", "Bisukan"),
++    ("Up next", "Berikutnya"),
++    ("Full-screen lyrics (in now playing)", "Lirik layar penuh"),
++    ("Music video player", "Pemutar video musik"),
++    ("Back", "Kembali"),
++    ("Forward", "Maju"),
++    ("Close now playing", "Tutup pemutar"),
++    ("Mini player", "Pemutar mini"),
++    ("Clock mode (in now playing)", "Mode jam"),
++    ("Default", "Bawaan"),
++    ("No outline", "Tanpa garis"),
++];
 diff --git a/src/island.rs b/src/island.rs
 new file mode 100644
 index 0000000..2782054
@@ -9461,14 +9807,15 @@ index c100c60..b75dc27 100644
          }
      }
 diff --git a/src/main.rs b/src/main.rs
-index 0cb1812..0f1233f 100644
+index 0cb1812..5936914 100644
 --- a/src/main.rs
 +++ b/src/main.rs
-@@ -14,18 +14,22 @@ mod bitperfect;
+@@ -14,18 +14,23 @@ mod bitperfect;
  #[cfg(target_os = "linux")]
  mod child_process;
  mod backend;
 +mod friendly;
++mod i18n;
  mod bestpart;
  mod bidi;
 +mod cache;
@@ -9487,7 +9834,7 @@ index 0cb1812..0f1233f 100644
  mod login;
  mod lyrics;
  mod media;
-@@ -37,6 +41,7 @@ mod remux;
+@@ -37,6 +42,7 @@ mod remux;
  mod shader;
  mod sponsorblock;
  mod stream;
@@ -9495,7 +9842,7 @@ index 0cb1812..0f1233f 100644
  mod theme;
  mod transfer;
  mod translate;
-@@ -114,8 +119,8 @@ fn main() -> eframe::Result {
+@@ -114,8 +120,8 @@ fn main() -> eframe::Result {
      // taskbar, so automated test runs don't pop up over whatever the user is doing.
      let background = std::env::var_os("YTM_BACKGROUND").is_some();
      let mut viewport = egui::ViewportBuilder::default()
@@ -9506,7 +9853,7 @@ index 0cb1812..0f1233f 100644
          .with_inner_size(DEFAULT_SIZE)
          .with_min_inner_size(MIN_SIZE)
          // Windows: the app draws its own title bar (see `ui::titlebar`).
-@@ -267,7 +272,7 @@ fn main() -> eframe::Result {
+@@ -267,7 +273,7 @@ fn main() -> eframe::Result {
      let run = tray::wayland::run(options, create_app);
      #[cfg(not(target_os = "linux"))]
      let run = eframe::run_native(
@@ -9515,7 +9862,7 @@ index 0cb1812..0f1233f 100644
          options,
          Box::new(|cc| Ok(Box::new(create_app(cc)?))),
      );
-@@ -344,9 +349,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
+@@ -344,9 +350,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
      }
  }
  
@@ -9566,7 +9913,7 @@ index 0cb1812..0f1233f 100644
      let mut builder = env_logger::Builder::from_env(
          // A test build can be made more talkative: YTM_DEFAULT_LOG=warn,bitchord=debug cargo build.
          env_logger::Env::default().default_filter_or(option_env!("YTM_DEFAULT_LOG").unwrap_or("warn,bitchord=info")),
-@@ -356,16 +400,44 @@ fn init_logging() {
+@@ -356,16 +401,44 @@ fn init_logging() {
          if let Ok(file) = std::fs::File::create(path) {
              builder.target(env_logger::Target::Pipe(Box::new(file)));
          }
@@ -9619,7 +9966,7 @@ index 0cb1812..0f1233f 100644
  }
  
  /// Settings, caches and the sign-in: `data` beside the portable build's exe, else the
-@@ -377,5 +449,54 @@ fn data_dir() -> std::path::PathBuf {
+@@ -377,5 +450,54 @@ fn data_dir() -> std::path::PathBuf {
      if let Some(dir) = update::portable_dir() {
          return dir.join("data");
      }
@@ -10890,7 +11237,7 @@ index 0000000..65e02cc
 +}
 diff --git a/src/ui/fx.rs b/src/ui/fx.rs
 new file mode 100644
-index 0000000..d9787e6
+index 0000000..c48636c
 --- /dev/null
 +++ b/src/ui/fx.rs
 @@ -0,0 +1,645 @@
@@ -11178,12 +11525,12 @@ index 0000000..d9787e6
 +
 +/// "Good morning / afternoon / evening / night" for the hour.
 +pub fn greeting(hour: u32) -> &'static str {
-+    match hour {
++    crate::i18n::t(match hour {
 +        5..=11 => "Good morning",
 +        12..=16 => "Good afternoon",
 +        17..=21 => "Good evening",
 +        _ => "Good night",
-+    }
++    })
 +}
 +
 +pub const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -11489,7 +11836,7 @@ index 0000000..d9787e6
 +                ui.painter().text(pos2(x, y), egui::Align2::LEFT_TOP, title, theme::bold(size), theme::with_alpha(theme::text(), a_greet));
 +            }
 +            if a_home > 0.0 {
-+                ui.painter().text(pos2(x, inner.top() + 30.0 + 6.0 * (1.0 - a_home)), egui::Align2::LEFT_CENTER, "Home", theme::bold(30.0), theme::with_alpha(theme::text(), a_home));
++                ui.painter().text(pos2(x, inner.top() + 30.0 + 6.0 * (1.0 - a_home)), egui::Align2::LEFT_CENTER, crate::i18n::t("Home"), theme::bold(30.0), theme::with_alpha(theme::text(), a_home));
 +            }
 +        }
 +        Page::Album(_) | Page::Playlist(_) | Page::LocalPlaylist(_) => {
@@ -11880,7 +12227,7 @@ index 288ad8c..d5a4093 100644
  
 diff --git a/src/ui/help.rs b/src/ui/help.rs
 new file mode 100644
-index 0000000..4e5e8b7
+index 0000000..08068e6
 --- /dev/null
 +++ b/src/ui/help.rs
 @@ -0,0 +1,137 @@
@@ -11914,14 +12261,14 @@ index 0000000..4e5e8b7
 +
 +/// The widest name in these groups.
 +fn label_width(ui: &Ui, groups: &[(&str, Vec<(String, Vec<String>)>)]) -> f32 {
-+    groups.iter().flat_map(|(_, rows)| rows.iter()).map(|(label, _)| widgets::galley(ui, label, theme::regular(13.5), theme::text(), 600.0).size().x).fold(0.0, f32::max)
++    groups.iter().flat_map(|(_, rows)| rows.iter()).map(|(label, _)| widgets::galley(ui, crate::i18n::t(label), theme::regular(13.5), theme::text(), 600.0).size().x).fold(0.0, f32::max)
 +}
 +
 +/// One row: its name on the left, its keycaps just after the names' column (not out at the far
 +/// edge, where they ended up next to the other column's words).
 +fn row(ui: &mut Ui, label: &str, caps: &[String], label_w: f32) {
 +    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::hover());
-+    ui.painter().text(pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, label, theme::regular(13.5), theme::text());
++    ui.painter().text(pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(label), theme::regular(13.5), theme::text());
 +    let mut x = rect.left() + label_w + KEY_GAP + caps_width(ui, caps);
 +    for (j, k) in caps.iter().enumerate().rev() {
 +        x = pages::keycap(ui, pos2(x, rect.center().y), k) - 6.0;
@@ -11935,7 +12282,7 @@ index 0000000..4e5e8b7
 +/// A group's small heading, then its rows.
 +fn group(ui: &mut Ui, title: &str, rows: &[(String, Vec<String>)], label_w: f32) {
 +    ui.add_space(6.0);
-+    ui.label(egui::RichText::new(title.to_uppercase()).font(theme::semibold(11.5)).color(theme::text_dim()));
++    ui.label(egui::RichText::new(crate::i18n::t(title).to_uppercase()).font(theme::semibold(11.5)).color(theme::text_dim()));
 +    ui.add_space(4.0);
 +    for (label, caps) in rows {
 +        row(ui, label, caps, label_w);
@@ -11951,7 +12298,7 @@ index 0000000..4e5e8b7
 +        .iter()
 +        .map(|(title, cmds)| (*title, cmds.iter().map(|c| (c.info().label.to_owned(), app.keys.get(*c).caps())).collect()))
 +        .collect();
-+    groups.push(("Help", vec![("Show or hide this card".to_owned(), vec!["?".to_owned()])]));
++    groups.push((crate::i18n::t("Help"), vec![(crate::i18n::t("Show or hide this card").to_owned(), vec!["?".to_owned()])]));
 +
 +    // OLED glass, like the rail and the player bar.
 +    let glass = egui::Frame::new()
@@ -11966,9 +12313,9 @@ index 0000000..4e5e8b7
 +        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 +        let card_top = ui.cursor().min;
 +        egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 24, bottom: 22 }).show(ui, |ui| {
-+            ui.label(egui::RichText::new("Keyboard shortcuts").font(theme::bold(24.0)).color(theme::text()));
++            ui.label(egui::RichText::new(crate::i18n::t("Keyboard shortcuts")).font(theme::bold(24.0)).color(theme::text()));
 +            ui.add_space(6.0);
-+            ui.label(egui::RichText::new("Press ? (or just the / key) any time to open or close this; a click anywhere closes it too. Change a key in Settings › Keyboard shortcuts.").font(theme::regular(13.0)).color(theme::text_dim()));
++            ui.label(egui::RichText::new(crate::i18n::t("Press ? (or just the / key) any time to open or close this; a click anywhere closes it too. Change a key in Settings › Keyboard shortcuts.")).font(theme::regular(13.0)).color(theme::text_dim()));
 +            ui.add_space(10.0);
 +            let max_h = (screen.height() - 220.0).clamp(160.0, 520.0);
 +            egui::ScrollArea::vertical().id_salt("shortcut-help-scroll").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
@@ -11995,7 +12342,7 @@ index 0000000..4e5e8b7
 +        // A small close mark at the card's top right.
 +        let at = pos2(card_top.x + w - 30.0, card_top.y + 38.0);
 +        let r = Rect::from_center_size(at, vec2(30.0, 30.0));
-+        let resp = ui.interact(r, egui::Id::new("shortcut-help-close"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Close");
++        let resp = ui.interact(r, egui::Id::new("shortcut-help-close"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::i18n::t("Close"));
 +        let hot = theme::anim_bool(ui.ctx(), "shortcut-help-close-h", resp.hovered(), 0.12);
 +        if hot > 0.0 {
 +            ui.painter().circle_filled(at, 15.0, theme::glass(0.10 * hot));
@@ -12023,7 +12370,7 @@ index 0000000..4e5e8b7
 +}
 diff --git a/src/ui/hero.rs b/src/ui/hero.rs
 new file mode 100644
-index 0000000..96ef52a
+index 0000000..2e3f4ac
 --- /dev/null
 +++ b/src/ui/hero.rs
 @@ -0,0 +1,666 @@
@@ -12492,7 +12839,7 @@ index 0000000..96ef52a
 +    // closure takes its lock a second time and freezes the whole app.
 +    let pass = ctx.cumulative_pass_nr();
 +    ctx.data_mut(|d| d.insert_temp(egui::Id::new("home-greet"), (title.clone(), greet.left() + 2.0, greet.top() + 6.0, pass)));
-+    let when = format!("{}, {} {} · {}", fx::DAYS[wd % 7], fx::MONTHS[(mo as usize).saturating_sub(1).min(11)], dd, fx::clock_text(hh, mm));
++    let when = format!("{}, {} {} · {}", crate::i18n::t(fx::DAYS[wd % 7]), crate::i18n::t(fx::MONTHS[(mo as usize).saturating_sub(1).min(11)]), dd, fx::clock_text(hh, mm));
 +    let when_r = ui.painter().text(pos2(greet.left() + 3.0, greet.top() + 50.0), Align2::LEFT_TOP, when, theme::semibold(14.0), theme::text_dim());
 +    if name.is_empty() {
 +        // Not signed in and no name set: ask for one instead of greeting a stranger by it.
@@ -12627,7 +12974,7 @@ index 0000000..96ef52a
 +    let n = tracks.len().min(cols * 2);
 +    let rows = n.div_ceil(cols);
 +    let (head, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
-+    ui.painter().text(pos2(head.left() + 2.0, head.center().y), Align2::LEFT_CENTER, "Jump back in", theme::bold(22.0), theme::text());
++    ui.painter().text(pos2(head.left() + 2.0, head.center().y), Align2::LEFT_CENTER, crate::i18n::t("Jump back in"), theme::bold(22.0), theme::text());
 +    ui.add_space(8.0);
 +    let (area, _) = ui.allocate_exact_size(vec2(w, rows as f32 * CARD_H + (rows as f32 - 1.0) * GAP), Sense::hover());
 +    let cw = (w - GAP * (cols as f32 - 1.0)) / cols as f32;
@@ -13343,7 +13690,7 @@ index 249fb6f..245a568 100644
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9..0a58bdd 100644
+index 252e6b9..5e40bdf 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
 @@ -9,7 +9,16 @@ mod backdrop;
@@ -13425,7 +13772,7 @@ index 252e6b9..0a58bdd 100644
  
      // visuals
      art_key: Option<String>,
-@@ -942,7 +971,116 @@ pub struct App {
+@@ -942,7 +971,118 @@ pub struct App {
      /// Light or dark pages (the ytm-rs theme's; see `light_pages`).
      appearance: theme::Appearance,
      anim_bg: bool,
@@ -13451,6 +13798,8 @@ index 252e6b9..0a58bdd 100644
 +    idle_open: u32,
 +    /// Clocks (the player header and Home) read 13:05 rather than 1:05 PM.
 +    clock_24h: bool,
++    /// Index into `i18n::CHOICES`; 0 follows the system.
++    language: u8,
 +    /// Clock mode drifts the clock a few points every minute against OLED burn-in. Off by default.
 +    clock_burn_in: bool,
 +    /// While Seven is minimized or in the tray, a pill at the top of the screen shows what
@@ -13542,7 +13891,7 @@ index 252e6b9..0a58bdd 100644
      reactive_bg: bool,
      /// Power saver: the shader blurs behind pages and the player stand down for a flat
      /// ambient tint, which costs an integrated GPU almost nothing.
-@@ -1014,6 +1152,10 @@ pub struct App {
+@@ -1014,6 +1154,10 @@ pub struct App {
  
      // now playing
      np_open: bool,
@@ -13553,7 +13902,7 @@ index 252e6b9..0a58bdd 100644
      np_tab: NpTab,
      queue_open: bool,
      /// The lyrics drawer beside the page: the words without leaving what you were
-@@ -1026,6 +1168,8 @@ pub struct App {
+@@ -1026,6 +1170,8 @@ pub struct App {
      /// The music-video player: the song's music video, full screen, with the words beside it.
      video_on: bool,
      video: Video,
@@ -13562,7 +13911,7 @@ index 252e6b9..0a58bdd 100644
      /// Spotify's Canvas setting, and the clip it found for the song playing.
      show_canvas: bool,
      /// The two lines already sung stay above the one being sung (am-lyrics' own sheet).
-@@ -1068,9 +1212,18 @@ pub struct App {
+@@ -1068,9 +1214,18 @@ pub struct App {
      updater: Option<crate::update::Updater>,
      /// When the last automatic update check ran (app time, s).
      update_checked: Option<f64>,
@@ -13582,7 +13931,7 @@ index 252e6b9..0a58bdd 100644
      /// Version whose "Updated to" card is showing, on the first launch after an update.
      whats_new: Option<String>,
      /// The user picked "Restart to update": install on exit, then relaunch.
-@@ -1113,6 +1266,9 @@ pub struct App {
+@@ -1113,6 +1268,9 @@ pub struct App {
      playlists_open: bool,
      /// The sidebar playlists' order (by id), and the ones hidden from it.
      playlist_order: Vec<String>,
@@ -13592,7 +13941,7 @@ index 252e6b9..0a58bdd 100644
      hidden_playlists: HashSet<String>,
      /// Artists starred from their page's hero.
      fav_artists: HashSet<String>,
-@@ -1181,7 +1337,7 @@ impl App {
+@@ -1181,7 +1339,7 @@ impl App {
      ) -> Self {
          let get = |k: &str| storage.and_then(|s| s.get_string(k));
          // Dev hook: YTM_FONT=<font name> tries a font without saving it.
@@ -13601,7 +13950,7 @@ index 252e6b9..0a58bdd 100644
          let app_icon = crate::appicon::load(backend.data_dir());
          let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
          // Isolated dev profiles must not rewrite the user's Start menu shortcut.
-@@ -1189,6 +1345,7 @@ impl App {
+@@ -1189,6 +1347,7 @@ impl App {
              crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
          }
          crate::downloads::init(backend.data_dir(), &get("download_dir").unwrap_or_default());
@@ -13609,7 +13958,7 @@ index 252e6b9..0a58bdd 100644
          crate::lastfm::init(backend.data_dir());
          let logged_in = backend.is_logged_in();
          // Before any request: a song started at launch (dev hooks) must see this setting.
-@@ -1235,6 +1392,7 @@ impl App {
+@@ -1235,6 +1394,7 @@ impl App {
              resume_counts: false,
              listened_at: 0,
              queue_checked: None,
@@ -13617,7 +13966,7 @@ index 252e6b9..0a58bdd 100644
              was_focused: false,
              queue_source: None,
              play_pending: None,
-@@ -1322,6 +1480,7 @@ impl App {
+@@ -1322,6 +1482,7 @@ impl App {
              library_open: true,
              playlists_open: true,
              playlist_order: get("playlist_order").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
@@ -13625,7 +13974,7 @@ index 252e6b9..0a58bdd 100644
              hidden_playlists: get("hidden_playlists").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
              fav_artists: get("fav_artists").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
              coll_search: None,
-@@ -1334,8 +1493,12 @@ impl App {
+@@ -1334,8 +1495,12 @@ impl App {
              jam_device: String::new(),
              jam_open: false,
              update_checked: None,
@@ -13639,7 +13988,7 @@ index 252e6b9..0a58bdd 100644
              // First launch of a newer version than last time: show what changed.
              // YTM_WHATS_NEW=1 shows the card for this version regardless.
              whats_new: {
-@@ -1356,6 +1519,7 @@ impl App {
+@@ -1356,6 +1521,7 @@ impl App {
              media_cover: Default::default(),
              radio_pending: false,
              seek_drag: None,
@@ -13647,7 +13996,7 @@ index 252e6b9..0a58bdd 100644
              art_key: None,
              frost_art: None,
              page_art: None,
-@@ -1387,15 +1551,78 @@ impl App {
+@@ -1387,15 +1553,79 @@ impl App {
              disable_direct_stream,
              background_art: None,
              art_changed: -10.0,
@@ -13674,6 +14023,7 @@ index 252e6b9..0a58bdd 100644
              page_blobs: get("page_blobs").is_some_and(|v| v == "1"),
 +            home_tint: get("home_tint").is_some_and(|v| v == "1"),
 +            old_player: get("old_player").is_some_and(|v| v == "1"),
++            language: crate::i18n::initial(get("language").as_deref()),
 +            clock_24h: get("clock_24h").is_none_or(|v| v == "1"),
 +            clock_burn_in: get("clock_burn_in").is_some_and(|v| v == "1"),
 +            dynamic_island: get("dynamic_island").is_none_or(|v| v == "1"),
@@ -13728,7 +14078,7 @@ index 252e6b9..0a58bdd 100644
              animated_artwork: get("animated_artwork").is_some_and(|v| v == "1"),
              show_best_part: get("show_best_part").is_none_or(|v| v == "1"),
              show_volume: get("show_volume").is_none_or(|v| v == "1"),
-@@ -1431,6 +1658,8 @@ impl App {
+@@ -1431,6 +1661,8 @@ impl App {
              wheel_pending: egui::Vec2::ZERO,
              wheel_mods: egui::Modifiers::NONE,
              np_open: false,
@@ -13737,7 +14087,7 @@ index 252e6b9..0a58bdd 100644
              np_tab: if get("np_art").is_some_and(|v| v == "1") { NpTab::Art } else { NpTab::Lyrics },
              queue_open: false,
              lyrics_open: false,
-@@ -1438,6 +1667,7 @@ impl App {
+@@ -1438,6 +1670,7 @@ impl App {
              fullscreen: false,
              video_on: false,
              video: Default::default(),
@@ -13745,7 +14095,7 @@ index 252e6b9..0a58bdd 100644
              // Off unless asked for: a clip comes from Spotify, so the listener opts in.
              show_canvas: get("show_canvas").is_some_and(|v| v == "1"),
              show_past_lines: get("show_past_lines").is_none_or(|v| v == "1"),
-@@ -1600,6 +1830,213 @@ impl App {
+@@ -1600,6 +1833,213 @@ impl App {
          }
      }
  
@@ -13959,7 +14309,7 @@ index 252e6b9..0a58bdd 100644
      fn nav_forward(&mut self) {
          if let Some(p) = self.forward.pop() {
              self.apple.clear();
-@@ -1702,6 +2139,19 @@ impl App {
+@@ -1702,6 +2142,19 @@ impl App {
          }
      }
  
@@ -13979,7 +14329,7 @@ index 252e6b9..0a58bdd 100644
      /// Apple's shelves for one of its browse pages, asked once per visit: `path` is
      /// Apple's own (`gb/new`, `gb/search`), so each page keeps its storefront.
      fn ask_apple_feed(&mut self, path: &str) {
-@@ -1817,7 +2267,7 @@ impl App {
+@@ -1817,7 +2270,7 @@ impl App {
          // With the icon tint off, a preset that borrows the cover's colour keeps the app's
          // own red instead; a preset that names its own colour is untouched by the switch.
          let untinted = !self.icon_tint && self.look().accent == "cover";
@@ -13988,7 +14338,7 @@ index 252e6b9..0a58bdd 100644
          if theme::light() {
              // A pale cover colour would barely show on light pages: deepen it.
              let luma = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-@@ -1828,8 +2278,8 @@ impl App {
+@@ -1828,8 +2281,8 @@ impl App {
          c
      }
  
@@ -13999,7 +14349,7 @@ index 252e6b9..0a58bdd 100644
      fn light_pages(&self, ctx: &egui::Context) -> bool {
          self.look().id == crate::preset::DEFAULT_ID && self.appearance.is_light(ctx)
      }
-@@ -1911,6 +2361,13 @@ impl App {
+@@ -1911,6 +2364,13 @@ impl App {
      }
  
      pub(crate) fn run_logic(&mut self, ctx: &egui::Context, now: f64, has_window: bool) {
@@ -14013,7 +14363,7 @@ index 252e6b9..0a58bdd 100644
          let links = crate::deeplink::take();
          let reveal = crate::deeplink::take_show() || !links.is_empty();
          self.tray_window(ctx, reveal);
-@@ -1929,6 +2386,17 @@ impl App {
+@@ -1929,6 +2389,17 @@ impl App {
              m.set_playing(playing);
          }
          self.request_lyric_extras();
@@ -14031,7 +14381,7 @@ index 252e6b9..0a58bdd 100644
          // Upload: files from the picker, or dropped onto the window.
          let mut files = self.picked_uploads.lock().unwrap().take().unwrap_or_default();
          files.extend(ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
-@@ -1989,6 +2457,7 @@ impl App {
+@@ -1989,6 +2460,7 @@ impl App {
          }
          if has_window {
              fit_window_to_monitor(ctx);
@@ -14039,7 +14389,7 @@ index 252e6b9..0a58bdd 100644
          }
          // Dev hook: YTM_MINI=<secs>[,<secs>…] switches between the mini player and the
          // full window at those times (YTM_MINI=1: the mini player after a second).
-@@ -2015,6 +2484,7 @@ impl App {
+@@ -2015,6 +2487,7 @@ impl App {
          self.sync_lastfm();
          self.sync_server_queue(ctx, now);
          self.tick_updates(ctx, now);
@@ -14047,7 +14397,7 @@ index 252e6b9..0a58bdd 100644
          let np = widgets::NowPlaying {
              song: self.current_id().map(str::to_owned),
              source: self.queue_source.clone(),
-@@ -2040,20 +2510,45 @@ impl App {
+@@ -2040,20 +2513,45 @@ impl App {
                  ctx.request_repaint_after(Duration::from_millis(250));
              }
          } else if self.np_open && playing && !self.mini.busy() {
@@ -14095,10 +14445,11 @@ index 252e6b9..0a58bdd 100644
          self.run_logic(ctx, ctx.input(|i| i.time), true);
      }
  
-@@ -2066,6 +2561,10 @@ impl eframe::App for App {
+@@ -2066,6 +2564,11 @@ impl eframe::App for App {
          let now = ctx.input(|i| i.time);
          let screen = ctx.content_rect();
  
++        crate::i18n::set(self.language);
 +        fx::CLOCK_24H.store(self.clock_24h, std::sync::atomic::Ordering::Relaxed);
 +        titlebar::set_fix_flicker(self.fix_flicker);
 +        crate::set_logging(self.diag_log);
@@ -14106,7 +14457,7 @@ index 252e6b9..0a58bdd 100644
          self.sync_look();
          let look = self.look();
          // Now playing is dark; once it's most of the way up, so is the player bar under it.
-@@ -2096,7 +2595,9 @@ impl eframe::App for App {
+@@ -2096,7 +2599,9 @@ impl eframe::App for App {
          if dev_var("YTM_FULLSCREEN").and_then(|v| v.parse::<f64>().ok()).is_some_and(|t| now >= t) && !self.fullscreen {
              self.set_fullscreen(&ctx, true);
          }
@@ -14117,7 +14468,7 @@ index 252e6b9..0a58bdd 100644
          theme::set_mode(&ctx, light);
          if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
              self.apply_chrome(&ctx);
-@@ -2106,7 +2607,6 @@ impl eframe::App for App {
+@@ -2106,7 +2611,6 @@ impl eframe::App for App {
          // The full-screen player always keeps the sung lines: its sheet is the whole
          // picture, and the setting only trims the panels.
          ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lyrics-past"), self.show_past_lines || self.fullscreen));
@@ -14125,7 +14476,7 @@ index 252e6b9..0a58bdd 100644
          // Once now playing has slid all the way up it hides everything but the player
          // bar, so the pages and the full-screen background under it aren't drawn.
          let covered = !self.fullscreen && np >= 1.0;
-@@ -2140,32 +2640,16 @@ impl eframe::App for App {
+@@ -2140,32 +2644,16 @@ impl eframe::App for App {
                  .exact_size(self.bar_height())
                  .frame(egui::Frame::new())
                  .show_separator_line(false)
@@ -14166,7 +14517,7 @@ index 252e6b9..0a58bdd 100644
              let section = ui.available_rect_before_wrap();
              let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
              if q > 0.01 {
-@@ -2173,7 +2657,7 @@ impl eframe::App for App {
+@@ -2173,7 +2661,7 @@ impl eframe::App for App {
                      .exact_size(380.0 * q)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -14175,7 +14526,7 @@ index 252e6b9..0a58bdd 100644
              }
              // The words of the song being played, beside the page: opening the lyrics
              // leaves what you were looking at where it was.
-@@ -2183,16 +2667,18 @@ impl eframe::App for App {
+@@ -2183,16 +2671,18 @@ impl eframe::App for App {
                      .exact_size(380.0 * l)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -14197,7 +14548,7 @@ index 252e6b9..0a58bdd 100644
                      bottom: 0,
                  }))
                  .show(ui, |ui| {
-@@ -2208,9 +2694,17 @@ impl eframe::App for App {
+@@ -2208,9 +2698,17 @@ impl eframe::App for App {
                  .order(egui::Order::Middle)
                  .show(&ctx, |ui| {
                      ui.scope_builder(egui::UiBuilder::new().max_rect(strip).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
@@ -14215,7 +14566,7 @@ index 252e6b9..0a58bdd 100644
          }
          if np > 0.001 {
              let pages = theme::set_mode(&ctx, false);
-@@ -2221,17 +2715,35 @@ impl eframe::App for App {
+@@ -2221,17 +2719,35 @@ impl eframe::App for App {
          lyrics_share::show(&ctx, &mut self.lyrics_share);
          notes::card(self, &ctx);
          notes::dialog(self, &ctx);
@@ -14252,7 +14603,7 @@ index 252e6b9..0a58bdd 100644
  
          if dev_var("YTM_THEME_TOUR").is_some() {
              self.theme_tour(&ctx, now);
-@@ -2374,6 +2886,7 @@ impl eframe::App for App {
+@@ -2374,6 +2890,7 @@ impl eframe::App for App {
              }
          }
          storage.set_string("playlist_order", self.playlist_order.join("\n"));
@@ -14260,7 +14611,7 @@ index 252e6b9..0a58bdd 100644
          storage.set_string("hidden_playlists", self.hidden_playlists.iter().cloned().collect::<Vec<_>>().join("\n"));
          storage.set_string("fav_artists", self.fav_artists.iter().cloned().collect::<Vec<_>>().join("\n"));
          // Pretend versions (dev hook) mustn't decide the real "what's new".
-@@ -2392,7 +2905,38 @@ impl eframe::App for App {
+@@ -2392,7 +2909,39 @@ impl eframe::App for App {
              storage.set_string("font", theme::font_choice());
          }
          storage.set_string("anim_bg", b(self.anim_bg));
@@ -14273,6 +14624,7 @@ index 252e6b9..0a58bdd 100644
          storage.set_string("page_blobs", b(self.page_blobs));
 +        storage.set_string("home_tint", b(self.home_tint));
 +        storage.set_string("old_player", b(self.old_player));
++        storage.set_string("language", crate::i18n::CHOICES[usize::from(self.language)].0.to_owned());
 +        storage.set_string("clock_24h", b(self.clock_24h));
 +        storage.set_string("clock_burn_in", b(self.clock_burn_in));
 +        storage.set_string("dynamic_island", b(self.dynamic_island));
@@ -14299,7 +14651,7 @@ index 252e6b9..0a58bdd 100644
          storage.set_string("reactive_bg", b(self.reactive_bg));
          storage.set_string("disable_blur", b(self.disable_blur));
          storage.set_string("animated_artwork", b(self.animated_artwork));
-@@ -2491,11 +3035,8 @@ fn relaunch() {
+@@ -2491,11 +3040,8 @@ fn relaunch() {
      log::info!("restarting");
      #[cfg(windows)]
      {
@@ -14313,7 +14665,7 @@ index 252e6b9..0a58bdd 100644
      }
      #[cfg(target_os = "linux")]
      {
-@@ -2543,6 +3084,112 @@ struct PlayingAs {
+@@ -2543,6 +3089,112 @@ struct PlayingAs {
  }
  
  
@@ -14426,7 +14778,7 @@ index 252e6b9..0a58bdd 100644
  /// A restored window size can exceed the monitor (e.g. saved after maximizing),
  /// leaving the player bar partly off-screen. Once at startup, maximize instead.
  fn fit_window_to_monitor(ctx: &egui::Context) {
-@@ -2639,7 +3286,7 @@ pub use crate::model::shuffle;
+@@ -2639,7 +3291,7 @@ pub use crate::model::shuffle;
  /// can't change while running, and the check touches the disk, so it runs once.
  fn updatable() -> bool {
      static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -14436,7 +14788,7 @@ index 252e6b9..0a58bdd 100644
  
  pub fn fmt_time(secs: u32) -> String {
 diff --git a/src/ui/notes.rs b/src/ui/notes.rs
-index f0c14b8..2211213 100644
+index f0c14b8..e157d2b 100644
 --- a/src/ui/notes.rs
 +++ b/src/ui/notes.rs
 @@ -3,7 +3,7 @@
@@ -14448,6 +14800,15 @@ index f0c14b8..2211213 100644
  
  use super::{App, widgets};
  use crate::theme::{self, icon};
+@@ -170,7 +170,7 @@ fn hline(ui: &mut Ui) {
+ }
+ 
+ pub fn github_link(ui: &mut Ui) {
+-    ui.hyperlink_to(egui::RichText::new("Full release notes on GitHub").font(theme::regular(13.0)).color(if theme::light() { Color32::from_rgb(0, 102, 204) } else { Color32::from_rgb(62, 166, 255) }), crate::update::RELEASES);
++    ui.hyperlink_to(egui::RichText::new(crate::i18n::t("Full release notes on GitHub")).font(theme::regular(13.0)).color(if theme::light() { Color32::from_rgb(0, 102, 204) } else { Color32::from_rgb(62, 166, 255) }), crate::update::RELEASES);
+ }
+ 
+ /// What the notes dialog shows: a downloaded update (with Restart), or a version's notes.
 @@ -180,10 +180,55 @@ pub struct NotesDialog {
      pub ready: bool,
  }
@@ -14510,7 +14871,7 @@ index f0c14b8..2211213 100644
                  widgets::icon_at(ui, ui.cursor().min + vec2(8.0, 8.0), icon::SPARKLES, 15.0, accent);
                  ui.add_space(22.0);
 -                let label = if d.ready { "UPDATE READY" } else { "WHAT'S NEW" };
-+                let label = if d.ready { "NEW VERSION AVAILABLE" } else { "WHAT'S NEW" };
++                let label = if d.ready { crate::i18n::t("NEW VERSION AVAILABLE") } else { crate::i18n::t("WHAT'S NEW") };
                  let mut j = LayoutJob::default();
                  j.append(label, 0.0, TextFormat { font_id: theme::semibold(12.0), color: theme::text_dim(), extra_letter_spacing: 1.0, ..Default::default() });
                  ui.label(j);
@@ -14549,24 +14910,35 @@ index f0c14b8..2211213 100644
              egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 18, bottom: 18 }).show(ui, |ui| {
                  match &body {
                      Some(md) => show(ui, &parse(md), 14.0),
+@@ -218,7 +277,7 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
+                         ui.horizontal(|ui| {
+                             ui.spinner();
+                             ui.add_space(8.0);
+-                            ui.label(egui::RichText::new("Loading release notes…").color(theme::text_dim()));
++                            ui.label(egui::RichText::new(crate::i18n::t("Loading release notes…")).color(theme::text_dim()));
+                         });
+                     }
+                 }
 @@ -230,17 +289,44 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
          egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 16, bottom: 16 }).show(ui, |ui| {
              ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                  ui.spacing_mut().item_spacing.x = 10.0;
 -                if d.ready {
 -                    restart = widgets::pill(ui, "Restart to update", None, true).clicked();
+-                    close = widgets::pill(ui, "Later", None, false).clicked();
 +                if d.ready && (installable || available || (downloading && !queued)) {
-+                    update_now = widgets::pill(ui, "Update now", None, true).clicked();
-                     close = widgets::pill(ui, "Later", None, false).clicked();
++                    update_now = widgets::pill(ui, crate::i18n::t("Update now"), None, true).clicked();
++                    close = widgets::pill(ui, crate::i18n::t("Later"), None, false).clicked();
 +                } else if d.ready {
-+                    close = widgets::pill(ui, "Later", None, true).clicked();
++                    close = widgets::pill(ui, crate::i18n::t("Later"), None, true).clicked();
                  } else {
-                     close = widgets::pill(ui, "Close", None, true).clicked();
-                 }
+-                    close = widgets::pill(ui, "Close", None, true).clicked();
++                    close = widgets::pill(ui, crate::i18n::t("Close"), None, true).clicked();
++                }
 +                // While it downloads: get the dialog out of the way; the download goes on.
 +                if d.ready && downloading {
-+                    minimize = widgets::pill(ui, "Minimize", None, false).clicked();
-+                }
++                    minimize = widgets::pill(ui, crate::i18n::t("Minimize"), None, false).clicked();
+                 }
              });
          });
      });
@@ -14632,7 +15004,7 @@ index f0c14b8..2211213 100644
 +                let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), egui::Sense::hover());
 +                ui.painter().text(egui::pos2(head.left(), head.center().y), egui::Align2::LEFT_CENTER, title, theme::semibold(13.5), theme::text());
 +                let spot = Rect::from_center_size(egui::pos2(head.right() - 9.0, head.center().y), vec2(22.0, 22.0));
-+                let resp = ui.interact(spot, egui::Id::new("update-mini-expand"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Show details");
++                let resp = ui.interact(spot, egui::Id::new("update-mini-expand"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(crate::i18n::t("Show details"));
 +                widgets::icon_at(ui, spot.center(), icon::EXPAND, 14.0, if resp.hovered() { theme::text() } else { theme::text_dim() });
 +                expand = resp.clicked();
 +                ui.add_space(10.0);
@@ -14641,8 +15013,8 @@ index f0c14b8..2211213 100644
 +                    _ => {
 +                        ui.horizontal(|ui| {
 +                            ui.spacing_mut().item_spacing.x = 8.0;
-+                            restart = widgets::pill(ui, "Restart", None, true).clicked();
-+                            later = widgets::pill(ui, "Later", None, false).clicked();
++                            restart = widgets::pill(ui, crate::i18n::t("Restart"), None, true).clicked();
++                            later = widgets::pill(ui, crate::i18n::t("Later"), None, false).clicked();
 +                        });
 +                    }
 +                }
@@ -14683,11 +15055,11 @@ index f0c14b8..2211213 100644
 +                widgets::icon_at(ui, ui.cursor().min + vec2(8.0, 8.0), icon::SPARKLES, 15.0, accent);
 +                ui.add_space(22.0);
 +                let mut j = LayoutJob::default();
-+                j.append("VERSION HISTORY", 0.0, TextFormat { font_id: theme::semibold(12.0), color: theme::text_dim(), extra_letter_spacing: 1.0, ..Default::default() });
++                j.append(crate::i18n::t("VERSION HISTORY"), 0.0, TextFormat { font_id: theme::semibold(12.0), color: theme::text_dim(), extra_letter_spacing: 1.0, ..Default::default() });
 +                ui.label(j);
 +            });
 +            ui.add_space(8.0);
-+            ui.label(egui::RichText::new("Recent releases").font(theme::bold(26.0)).color(theme::text()));
++            ui.label(egui::RichText::new(crate::i18n::t("Recent releases")).font(theme::bold(26.0)).color(theme::text()));
 +            ui.add_space(6.0);
 +            ui.label(egui::RichText::new(format!("You're on {running}. Newest first.")).font(theme::regular(13.5)).color(theme::text_dim()));
 +        });
@@ -14700,16 +15072,16 @@ index f0c14b8..2211213 100644
 +                        ui.horizontal(|ui| {
 +                            ui.spinner();
 +                            ui.add_space(8.0);
-+                            ui.label(egui::RichText::new("Loading releases…").color(theme::text_dim()));
++                            ui.label(egui::RichText::new(crate::i18n::t("Loading releases…")).color(theme::text_dim()));
 +                        });
 +                    }
 +                    History::Failed(why) => {
 +                        ui.label(egui::RichText::new(format!("Couldn't load the releases: {why}")).font(theme::regular(13.5)).color(theme::text_dim()));
 +                        ui.add_space(10.0);
-+                        retry = widgets::pill(ui, "Try again", None, false).clicked();
++                        retry = widgets::pill(ui, crate::i18n::t("Try again"), None, false).clicked();
 +                    }
 +                    History::Ready(list) if list.is_empty() => {
-+                        ui.label(egui::RichText::new("There are no releases yet.").font(theme::regular(13.5)).color(theme::text_dim()));
++                        ui.label(egui::RichText::new(crate::i18n::t("There are no releases yet.")).font(theme::regular(13.5)).color(theme::text_dim()));
 +                    }
 +                    History::Ready(list) => {
 +                        for (i, r) in list.iter().enumerate() {
@@ -14722,10 +15094,10 @@ index f0c14b8..2211213 100644
 +                                ui.label(egui::RichText::new(format!("Seven {}", r.version)).font(theme::bold(18.0)).color(theme::text()));
 +                                if r.version == running {
 +                                    ui.add_space(8.0);
-+                                    ui.label(egui::RichText::new("Installed").font(theme::semibold(12.0)).color(accent));
++                                    ui.label(egui::RichText::new(crate::i18n::t("Installed")).font(theme::semibold(12.0)).color(accent));
 +                                } else if crate::update::newer(&r.version, &running) {
 +                                    ui.add_space(8.0);
-+                                    ui.label(egui::RichText::new("Newer").font(theme::semibold(12.0)).color(theme::text_dim()));
++                                    ui.label(egui::RichText::new(crate::i18n::t("Newer")).font(theme::semibold(12.0)).color(theme::text_dim()));
 +                                }
 +                                if !r.date.is_empty() {
 +                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -14735,7 +15107,7 @@ index f0c14b8..2211213 100644
 +                            });
 +                            ui.add_space(8.0);
 +                            if r.body.is_empty() {
-+                                ui.label(egui::RichText::new("No notes for this release.").font(theme::regular(13.5)).color(theme::text_dim()));
++                                ui.label(egui::RichText::new(crate::i18n::t("No notes for this release.")).font(theme::regular(13.5)).color(theme::text_dim()));
 +                            } else {
 +                                show(ui, &parse(&r.body), 13.5);
 +                            }
@@ -14749,7 +15121,7 @@ index f0c14b8..2211213 100644
 +        hline(ui);
 +        egui::Frame::new().inner_margin(Margin { left: 28, right: 28, top: 16, bottom: 16 }).show(ui, |ui| {
 +            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-+                close = widgets::pill(ui, "Close", None, true).clicked();
++                close = widgets::pill(ui, crate::i18n::t("Close"), None, true).clicked();
 +            });
 +        });
 +    });
@@ -14764,8 +15136,32 @@ index f0c14b8..2211213 100644
  /// "Updated to X" in the corner on the first launch of a new version.
  pub fn card(app: &mut App, ctx: &egui::Context) {
      let Some(version) = app.whats_new.clone() else { return };
+@@ -275,10 +521,10 @@ pub fn card(app: &mut App, ctx: &egui::Context) {
+                         ui.add_space(4.0);
+                         ui.label(egui::RichText::new(format!("Updated to {version}")).font(theme::semibold(15.0)).color(theme::text()));
+                         ui.add_space(3.0);
+-                        ui.label(egui::RichText::new("Here's what changed.").font(theme::regular(13.0)).color(theme::text_dim()));
++                        ui.label(egui::RichText::new(crate::i18n::t("Here's what changed.")).font(theme::regular(13.0)).color(theme::text_dim()));
+                     });
+                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+-                        dismiss = widgets::icon_button(ui, icon::X, 16.0, "Dismiss", false).clicked();
++                        dismiss = widgets::icon_button(ui, icon::X, 16.0, crate::i18n::t("Dismiss"), false).clicked();
+                     });
+                 });
+                 ui.add_space(10.0);
+@@ -302,8 +548,8 @@ pub fn card(app: &mut App, ctx: &egui::Context) {
+                 ui.add_space(12.0);
+                 ui.horizontal(|ui| {
+                     ui.spacing_mut().item_spacing.x = 8.0;
+-                    all = widgets::pill(ui, "See all notes", None, true).clicked();
+-                    dismiss |= widgets::pill(ui, "Got it", None, false).clicked();
++                    all = widgets::pill(ui, crate::i18n::t("See all notes"), None, true).clicked();
++                    dismiss |= widgets::pill(ui, crate::i18n::t("Got it"), None, false).clicked();
+                 });
+             });
+         });
 diff --git a/src/ui/nowplaying.rs b/src/ui/nowplaying.rs
-index 28fc376..bd23f62 100644
+index 28fc376..31dba47 100644
 --- a/src/ui/nowplaying.rs
 +++ b/src/ui/nowplaying.rs
 @@ -5,6 +5,7 @@
@@ -14969,7 +15365,7 @@ index 28fc376..bd23f62 100644
 +    // window is too narrow to hold it clear of the buttons on the right.
 +    {
 +        let (hh, mm, wd, dd, mo) = super::fx::local_clock();
-+        let when = format!("{}, {} {} · {}", super::fx::DAYS[wd % 7], super::fx::MONTHS[(mo as usize).saturating_sub(1).min(11)], dd, super::fx::clock_text(hh, mm));
++        let when = format!("{}, {} {} · {}", crate::i18n::t(super::fx::DAYS[wd % 7]), crate::i18n::t(super::fx::MONTHS[(mo as usize).saturating_sub(1).min(11)]), dd, super::fx::clock_text(hh, mm));
 +        // Read on a thread of its own: the system call can stall for a noticeable moment on
 +        // some laptops, and on the UI thread that shows as a hitch in the animation.
 +        let batt = super::fx::battery_cached(ui.ctx());
@@ -15338,7 +15734,7 @@ index 28fc376..bd23f62 100644
 +    }
 +
 +    // ---- the date, and the battery, which moves up to the corner when the lyrics go
-+    let date = format!("{} · {} {}", super::fx::DAYS[wd % 7], super::fx::MONTHS[(mo as usize).saturating_sub(1).min(11)], dd).to_uppercase();
++    let date = format!("{} · {} {}", crate::i18n::t(super::fx::DAYS[wd % 7]), crate::i18n::t(super::fx::MONTHS[(mo as usize).saturating_sub(1).min(11)]), dd).to_uppercase();
 +    let small = theme::semibold((22.0 * k).max(12.0).round());
 +    let date_sp = spaced(ui, &date, small.clone(), 6.5 * k);
 +    let date_cy = clk_mix(yy(590.0), yy(482.0), m);
@@ -16195,7 +16591,7 @@ index 28fc376..bd23f62 100644
  /// What the stream is: its source, format and the numbers under those.
 diff --git a/src/ui/offline.rs b/src/ui/offline.rs
 new file mode 100644
-index 0000000..7b26eb6
+index 0000000..dbf5f4e
 --- /dev/null
 +++ b/src/ui/offline.rs
 @@ -0,0 +1,338 @@
@@ -16379,7 +16775,7 @@ index 0000000..7b26eb6
 +
 +            // Title, with a small amber dot, and what is still possible.
 +            p.circle_filled(pos2(rect.left() + 30.0, rect.top() + 34.0), 6.0, Color32::from_rgb(255, 69, 58));
-+            p.text(pos2(rect.left() + 48.0, rect.top() + 34.0), Align2::LEFT_CENTER, "You're offline", theme::bold(20.0), Color32::WHITE);
++            p.text(pos2(rect.left() + 48.0, rect.top() + 34.0), Align2::LEFT_CENTER, crate::i18n::t("You're offline"), theme::bold(20.0), Color32::WHITE);
 +            let body = if switched {
 +                "No internet connection. Playing your downloaded songs instead; the music on this device is here too."
 +            } else {
@@ -16407,9 +16803,9 @@ index 0000000..7b26eb6
 +            let mut bx = rect.left() + 24.0;
 +            // With downloads on the device the first button plays them; without, it opens the page.
 +            let ways: [(&str, Option<Page>, f32); 2] = if downloads > 0 {
-+                [("Play downloads", None, room * 0.56), ("Local music", Some(Page::Local), room * 0.44)]
++                [(crate::i18n::t("Play downloads"), None, room * 0.56), (crate::i18n::t("Local music"), Some(Page::Local), room * 0.44)]
 +            } else {
-+                [("Downloaded music", Some(Page::Downloads), room * 0.56), ("Local music", Some(Page::Local), room * 0.44)]
++                [(crate::i18n::t("Downloaded music"), Some(Page::Downloads), room * 0.56), (crate::i18n::t("Local music"), Some(Page::Local), room * 0.44)]
 +            };
 +            for (label, page, bw) in ways {
 +                let r = Rect::from_min_size(pos2(bx, rect.bottom() - 22.0 - 42.0), vec2(bw, 42.0));
@@ -16432,7 +16828,7 @@ index 0000000..7b26eb6
 +            let hv = theme::anim_bool(ctx, resp.id.with("h"), resp.hovered() && !checking, 0.15);
 +            p.rect_filled(r, 21.0, Color32::from_white_alpha((14.0 + 34.0 * hv) as u8));
 +            p.rect_stroke(r, 21.0, egui::Stroke::new(1.0, Color32::from_white_alpha(40)), egui::StrokeKind::Inside);
-+            p.text(r.center(), Align2::CENTER_CENTER, if checking { "Checking…" } else { "Retry" }, font, if checking { theme::text_dim() } else { Color32::WHITE });
++            p.text(r.center(), Align2::CENTER_CENTER, if checking { crate::i18n::t("Checking…") } else { crate::i18n::t("Retry") }, font, if checking { theme::text_dim() } else { Color32::WHITE });
 +            if resp.clicked() {
 +                retry = true;
 +            }
@@ -16516,8 +16912,8 @@ index 0000000..7b26eb6
 +            p.line_segment([c + vec2(-6.0, 0.5), c + vec2(-1.8, 4.8)], tick);
 +            p.line_segment([c + vec2(-1.8, 4.8), c + vec2(6.5, -4.5)], tick);
 +
-+            p.text(pos2(rect.left() + 72.0, rect.center().y - 12.0), Align2::LEFT_CENTER, "You're back online", theme::bold(20.0), Color32::WHITE);
-+            p.text(pos2(rect.left() + 72.0, rect.center().y + 13.0), Align2::LEFT_CENTER, "Your connection is working again.", theme::regular(14.5), theme::text_dim());
++            p.text(pos2(rect.left() + 72.0, rect.center().y - 12.0), Align2::LEFT_CENTER, crate::i18n::t("You're back online"), theme::bold(20.0), Color32::WHITE);
++            p.text(pos2(rect.left() + 72.0, rect.center().y + 13.0), Align2::LEFT_CENTER, crate::i18n::t("Your connection is working again."), theme::regular(14.5), theme::text_dim());
 +        });
 +}
 +
@@ -16539,10 +16935,10 @@ index 0000000..7b26eb6
 +}
 diff --git a/src/ui/onboarding.rs b/src/ui/onboarding.rs
 new file mode 100644
-index 0000000..14823ca
+index 0000000..8cf6794
 --- /dev/null
 +++ b/src/ui/onboarding.rs
-@@ -0,0 +1,361 @@
+@@ -0,0 +1,410 @@
 +//! The first launch, and only the first: a welcome, the terms of use, an offer to bring
 +//! playlists over from Spotify (with or without a YouTube Music account), the outline style,
 +//! and a name and photo.
@@ -16641,7 +17037,7 @@ index 0000000..14823ca
 +            ui.add_space(20.0);
 +            match step {
 +                Step::Welcome => {
-+                    if welcome(ui) {
++                    if welcome(app, ui) {
 +                        go = Some(Step::Terms);
 +                    }
 +                }
@@ -16723,19 +17119,68 @@ index 0000000..14823ca
 +    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 +}
 +
-+fn welcome(ui: &mut Ui) -> bool {
++fn welcome(app: &mut App, ui: &mut Ui) -> bool {
 +    ui.add_space(18.0);
 +    let (mark, _) = ui.allocate_exact_size(vec2(108.0, 108.0), Sense::hover());
 +    super::shell::mark(ui, mark, Color32::from_white_alpha(235));
 +    ui.add_space(26.0);
-+    head(ui, "Welcome to Seven", "Let's start listening!");
-+    ui.add_space(30.0);
-+    wide(ui, "Get started", true)
++    head(ui, crate::i18n::t("Welcome to Seven"), crate::i18n::t("Let's start listening!"));
++    ui.add_space(24.0);
++    ui.label(RichText::new(crate::i18n::t("Choose your language")).font(theme::regular(12.5)).color(theme::text_dim()));
++    ui.add_space(8.0);
++    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::hover());
++    let w = (row.width() - 10.0) / 2.0;
++    // Indonesian stands first; the number is its place in `i18n::CHOICES`.
++    for (slot, choice) in [1u8, 0].into_iter().enumerate() {
++        let rect = egui::Rect::from_min_size(row.min + vec2(slot as f32 * (w + 10.0), 0.0), vec2(w, row.height()));
++        if language_tile(ui, rect, choice, app.language == choice) {
++            app.language = choice;
++        }
++    }
++    ui.add_space(14.0);
++    wide(ui, crate::i18n::t("Get started"), true)
++}
++
++/// One language with its flag. True when pressed.
++fn language_tile(ui: &mut Ui, rect: egui::Rect, choice: u8, picked: bool) -> bool {
++    let name = crate::i18n::CHOICES[usize::from(choice)].1;
++    let resp = ui.interact(rect, egui::Id::unique(("onboarding-language", choice)), Sense::click());
++    let resp = widgets::named(resp, name).on_hover_cursor(egui::CursorIcon::PointingHand);
++    let hover = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
++    let fill = theme::glass(if picked { 0.10 } else { 0.05 * hover });
++    let line = if picked { theme::text() } else { theme::glass(0.14) };
++    ui.painter().rect_filled(rect, 14.0, fill);
++    ui.painter().rect_stroke(rect, 14.0, egui::Stroke::new(1.5, line), egui::StrokeKind::Inside);
++    flag(ui.painter(), egui::pos2(rect.left() + 29.0, rect.center().y), 13.0, choice == 1);
++    ui.painter().text(egui::pos2(rect.left() + 54.0, rect.center().y), Align2::LEFT_CENTER, name, theme::semibold(14.0), theme::text());
++    resp.clicked()
++}
++
++/// A small round flag: red over white, or the Union Jack.
++fn flag(p: &egui::Painter, c: egui::Pos2, r: f32, indonesia: bool) {
++    let at = |turn: f32| c + r * egui::Vec2::angled(turn * std::f32::consts::TAU);
++    if indonesia {
++        p.circle_filled(c, r, Color32::WHITE);
++        let top: Vec<egui::Pos2> = (0..=24).map(|i| at(0.5 + i as f32 / 48.0)).collect();
++        p.add(egui::Shape::convex_polygon(top, Color32::from_rgb(224, 36, 47), egui::Stroke::NONE));
++        return;
++    }
++    p.circle_filled(c, r, Color32::from_rgb(31, 58, 138));
++    let red = Color32::from_rgb(210, 38, 54);
++    for (turns, wide, narrow) in [([0.125, 0.375, 0.625, 0.875], 4.5, 1.8), ([0.0, 0.25, 0.5, 0.75], 7.0, 4.0)] {
++        for turn in turns {
++            p.line_segment([c, at(turn)], egui::Stroke::new(wide, Color32::WHITE));
++        }
++        for turn in turns {
++            p.line_segment([c, at(turn)], egui::Stroke::new(narrow, red));
++        }
++    }
++    p.circle_filled(c, 2.0, red);
 +}
 +
 +/// The terms and the box that agrees to them. True when it is time for the next step.
 +fn terms(ui: &mut Ui) -> bool {
-+    head(ui, "Terms of Use", "Updated Nov 29, 2026");
++    head(ui, crate::i18n::t("Terms of Use"), "Updated Nov 29, 2026");
 +    ui.add_space(16.0);
 +    egui::Frame::new().fill(theme::glass(0.06)).corner_radius(14.0).inner_margin(egui::Margin::symmetric(16, 14)).show(ui, |ui| {
 +        ui.vertical(|ui| {
@@ -16752,12 +17197,12 @@ index 0000000..14823ca
 +    let id = egui::Id::new("onboarding-agree");
 +    let mut agreed = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
 +    let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
-+    let resp = widgets::named(resp, "I've read all of this and agree").on_hover_cursor(egui::CursorIcon::PointingHand);
++    let resp = widgets::named(resp, crate::i18n::t("I've read all of this and agree")).on_hover_cursor(egui::CursorIcon::PointingHand);
 +    if resp.clicked() {
 +        agreed = !agreed;
 +        ui.ctx().data_mut(|d| d.insert_temp(id, agreed));
 +    }
-+    let words = ui.painter().layout_no_wrap("I've read all of this and agree".to_owned(), theme::regular(14.0), theme::text());
++    let words = ui.painter().layout_no_wrap(crate::i18n::t("I've read all of this and agree").to_owned(), theme::regular(14.0), theme::text());
 +    let left = row.center().x - (20.0 + 12.0 + words.size().x) / 2.0;
 +    let boxr = Rect::from_center_size(pos2(left + 10.0, row.center().y), vec2(20.0, 20.0));
 +    let on = theme::anim_bool(ui.ctx(), id.with("on"), agreed, 0.15);
@@ -16772,7 +17217,7 @@ index 0000000..14823ca
 +    ui.add_space(14.0);
 +    let mut next = false;
 +    ui.add_enabled_ui(agreed, |ui| {
-+        next = wide(ui, "Continue", true);
++        next = wide(ui, crate::i18n::t("Continue"), true);
 +    });
 +    next
 +}
@@ -16785,15 +17230,15 @@ index 0000000..14823ca
 +        ui.painter().rect_filled(tile, 22.0, theme::glass(0.08));
 +        ui.painter().text(tile.center(), Align2::CENTER_CENTER, icon::LIST_MUSIC, theme::icon_font(32.0), theme::text());
 +        ui.add_space(20.0);
-+        head(ui, "Bring your music with you", "Import your Spotify playlists by pasting a link. Public playlists need no account, and without a YouTube Music account they are saved in the app.");
++        head(ui, crate::i18n::t("Bring your music with you"), "Import your Spotify playlists by pasting a link. Public playlists need no account, and without a YouTube Music account they are saved in the app.");
 +        ui.add_space(26.0);
-+        if wide(ui, "Yes, import now", true)
++        if wide(ui, crate::i18n::t("Yes, import now"), true)
 +            && let Some(s) = app.onboard.as_mut()
 +        {
 +            s.importing = true;
 +        }
 +        ui.add_space(6.0);
-+        return wide(ui, "Skip for now", false);
++        return wide(ui, crate::i18n::t("Skip for now"), false);
 +    }
 +    // The transfer itself, in the window's width, with a way on that is always in reach.
 +    let bar_h = 64.0;
@@ -16806,12 +17251,12 @@ index 0000000..14823ca
 +    let bar = Rect::from_min_max(pos2(screen.left() + 24.0, screen.bottom() - bar_h), pos2(screen.right() - 24.0, screen.bottom() - 12.0));
 +    let mut done = false;
 +    let mut bu = ui.new_child(egui::UiBuilder::new().max_rect(bar).layout(egui::Layout::right_to_left(egui::Align::Center)));
-+    if widgets::pill(&mut bu, "Continue", None, true).clicked() {
++    if widgets::pill(&mut bu, crate::i18n::t("Continue"), None, true).clicked() {
 +        done = true;
 +    }
 +    if !app.logged_in {
 +        bu.add_space(8.0);
-+        if widgets::pill(&mut bu, "Sign in to YouTube Music", Some(icon::CIRCLE_USER), false).clicked() {
++        if widgets::pill(&mut bu, crate::i18n::t("Sign in to YouTube Music"), Some(icon::CIRCLE_USER), false).clicked() {
 +            app.start_sign_in(bu.ctx());
 +        }
 +    }
@@ -16822,7 +17267,7 @@ index 0000000..14823ca
 +/// is the same setting as Settings > Appearance > Outline. True when it is time for the next step.
 +fn outline(app: &mut App, ui: &mut Ui) -> bool {
 +    const STYLES: [&str; 4] = ["Default", "Specular 26", "Specular 27", "No outline"];
-+    head(ui, "Choose your outline style", "You can change it later in Settings.");
++    head(ui, crate::i18n::t("Choose your outline style"), crate::i18n::t("You can change it later in Settings."));
 +    ui.add_space(20.0);
 +    let gap = 10.0;
 +    let tile_w = ((ui.available_width() - gap) / 2.0).floor();
@@ -16830,7 +17275,7 @@ index 0000000..14823ca
 +        ui.horizontal(|ui| {
 +            ui.spacing_mut().item_spacing.x = gap;
 +            for i in row * 2..row * 2 + 2 {
-+                if outline_tile(ui, vec2(tile_w, 108.0), i as u8, STYLES[i], app.outline_style == i as u8) {
++                if outline_tile(ui, vec2(tile_w, 108.0), i as u8, crate::i18n::t(STYLES[i]), app.outline_style == i as u8) {
 +                    app.outline_style = i as u8;
 +                    // The first choice sets the island's too; Settings can part them later.
 +                    app.island_outline = i as u8;
@@ -16840,7 +17285,7 @@ index 0000000..14823ca
 +        ui.add_space(gap);
 +    }
 +    ui.add_space(14.0);
-+    wide(ui, "Continue", true)
++    wide(ui, crate::i18n::t("Continue"), true)
 +}
 +
 +/// One sample: a small player capsule wearing the style, with its name under it. True when picked.
@@ -16888,24 +17333,24 @@ index 0000000..14823ca
 +    let (disc, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
 +    super::fx::avatar(app, ui, disc);
 +    ui.add_space(12.0);
-+    if link(ui, "Choose photo") {
++    if link(ui, crate::i18n::t("Choose photo")) {
 +        super::fx::pick_photo(app.backend.data_dir());
 +    }
 +    if super::fx::has_photo(app.backend.data_dir()) {
 +        ui.add_space(6.0);
-+        if link(ui, "Use account photo") {
++        if link(ui, crate::i18n::t("Use account photo")) {
 +            super::fx::clear_photo(app.backend.data_dir());
 +        }
 +    }
 +    ui.add_space(18.0);
-+    head(ui, "Make it yours", "Pick a photo and the name Seven greets you with. You can change both later in Settings.");
++    head(ui, crate::i18n::t("Make it yours"), crate::i18n::t("Pick a photo and the name Seven greets you with. You can change both later in Settings."));
 +    ui.add_space(18.0);
-+    pages::settings_field(ui, &mut app.display_name, "Your name", 24);
++    pages::settings_field(ui, &mut app.display_name, crate::i18n::t("Your name"), 24);
 +    ui.add_space(24.0);
-+    wide(ui, "Start listening", true)
++    wide(ui, crate::i18n::t("Start listening"), true)
 +}
 diff --git a/src/ui/pages.rs b/src/ui/pages.rs
-index 899a3c7..3ce6fa6 100644
+index 899a3c7..2d6dc36 100644
 --- a/src/ui/pages.rs
 +++ b/src/ui/pages.rs
 @@ -7,6 +7,7 @@ use egui::{Align2, Color32, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
@@ -17059,7 +17504,13 @@ index 899a3c7..3ce6fa6 100644
      // Apple's Home has no banner: its lead shelf is a run of portrait tiles, and every
      // shelf after it takes the shape its own cards ask for.
      let rows = Rows::new(app, now);
-@@ -1273,18 +1361,18 @@ pub(super) fn page_title(ui: &mut Ui, title: &str) {
+@@ -1268,23 +1356,23 @@ pub(super) fn page_title(ui: &mut Ui, title: &str) {
+     // Measured at 2x: the title's ink starts on the tiles' left edge, not inset from it.
+     ui.add_space(18.0);
+     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), Sense::hover());
+-    ui.painter().text(pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, title, theme::bold(34.0), theme::text());
++    ui.painter().text(pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(title), theme::bold(34.0), theme::text());
+ }
  
  // ------------------------------------------------------------------ search
  
@@ -17405,8 +17856,12 @@ index 899a3c7..3ce6fa6 100644
  // ------------------------------------------------------------------ settings
  
  /// What the box above Settings is looking for: the words typed in it, the group being
-@@ -2722,6 +3015,9 @@ pub(super) fn settings_row_shown(ui: &mut Ui, title: &str, desc: &str) -> bool {
-     s.all || settings_hit(&format!("{title} {desc}"), &s.words)
+@@ -2719,9 +3012,12 @@ pub(super) fn settings_row_shown(ui: &mut Ui, title: &str, desc: &str) -> bool {
+         });
+         return true;
+     }
+-    s.all || settings_hit(&format!("{title} {desc}"), &s.words)
++    s.all || settings_hit(&format!("{title} {desc} {} {}", crate::i18n::t(title), crate::i18n::t(desc)), &s.words)
  }
  
 +/// Settings' gap to the window's right side: the portrait's right edge.
@@ -17936,7 +18391,7 @@ index 899a3c7..3ce6fa6 100644
                  ui.set_width(160.0);
                  ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                  ui.add_space(4.0);
-@@ -3418,6 +4060,75 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3418,6 +4060,96 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.page_blobs, "Blobs on pages");
          });
          divider(ui);
@@ -17955,6 +18410,27 @@ index 899a3c7..3ce6fa6 100644
 +        setting_row(ui, "Blurred carousel background", Some("The Home carousel stands on its cover, blurred. Off uses the same soft multi-colour gradient as the player."), |ui| {
 +            toggle(ui, &mut app.hero_blur, "Blurred carousel background");
 +        });
++        divider(ui);
++        let mut language = None;
++        setting_row(ui, "Language", Some("Choose the language of the app."), |ui| {
++            let current = crate::i18n::CHOICES[usize::from(app.language)].1;
++            let btn = dropdown_button(ui, current, 160.0, "Language");
++            egui::Popup::menu(&btn).show_rim(|ui| {
++                ui.set_width(160.0);
++                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
++                ui.add_space(4.0);
++                for (i, (_, label)) in (0u8..).zip(crate::i18n::CHOICES) {
++                    if option_row(ui, label, i == app.language).clicked() {
++                        language = Some(i);
++                        ui.close();
++                    }
++                }
++                ui.add_space(4.0);
++            });
++        });
++        if let Some(i) = language {
++            app.language = i;
++        }
 +        divider(ui);
 +        let mut idle_pick = None;
 +        setting_row(ui, "Open the player when idle", Some("While a song plays, the full Now Playing opens by itself once the pointer and keyboard have rested this long, from any page. Never turns it off."), |ui| {
@@ -18012,7 +18488,7 @@ index 899a3c7..3ce6fa6 100644
          setting_row(ui, "Colour icons to the song", Some("The marks — play, shuffle, repeat, the progress bar — take the sleeve's colour. Off keeps the app's own."), |ui| {
              toggle(ui, &mut app.icon_tint, "Colour icons to the song");
          });
-@@ -3426,10 +4137,6 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3426,10 +4158,6 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.disable_blur, "Power saver / Disable background blur");
          });
          divider(ui);
@@ -18023,7 +18499,7 @@ index 899a3c7..3ce6fa6 100644
          setting_row(ui, "Font", Some("For the whole app and the lyrics. Any font installed on this PC works, e.g. one made for your language."), |ui| {
              if let Some(name) = font_picker(ui) {
                  theme::set_font_choice(&name);
-@@ -3456,7 +4163,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
+@@ -3456,7 +4184,7 @@ fn settings_appearance(app: &mut App, ui: &mut Ui) {
  fn settings_player(app: &mut App, ui: &mut Ui) {
      section_label(ui, "Player appearance", None);
      settings_card(ui, |ui| {
@@ -18032,7 +18508,7 @@ index 899a3c7..3ce6fa6 100644
              toggle(ui, &mut app.video_hd, "HD music videos");
          });
          divider(ui);
-@@ -3491,6 +4198,14 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
+@@ -3491,6 +4219,14 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.anim_bg, "Animated background");
          });
          divider(ui);
@@ -18047,7 +18523,7 @@ index 899a3c7..3ce6fa6 100644
          setting_row(ui, "Pulse with the music", Some("The background swells with the beat."), |ui| {
              toggle(ui, &mut app.reactive_bg, "Pulse with the music");
          });
-@@ -3499,7 +4214,6 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
+@@ -3499,7 +4235,6 @@ fn settings_player(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.show_nerd_stats, "Stats for nerds");
          });
      });
@@ -18055,7 +18531,7 @@ index 899a3c7..3ce6fa6 100644
  }
  
  /// Settings › Window.
-@@ -3511,8 +4225,43 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
+@@ -3511,8 +4246,43 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
              toggle(ui, &mut app.close_to_tray, "Close to tray");
          });
          divider(ui);
@@ -18101,7 +18577,7 @@ index 899a3c7..3ce6fa6 100644
          });
          divider(ui);
          let api = crate::renderer::api_name();
-@@ -3540,6 +4289,123 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
+@@ -3540,6 +4310,123 @@ fn settings_window(app: &mut App, ui: &mut Ui) {
              }
          }
      });
@@ -18225,7 +18701,7 @@ index 899a3c7..3ce6fa6 100644
  }
  
  /// Settings › Connections.
-@@ -3579,7 +4445,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
+@@ -3579,7 +4466,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
                  divider(ui);
                  setting_row(ui, "Activity", Some("The verb shown above the card."), |ui| {
                      let btn = dropdown_button(ui, app.discord_prefs.activity.label(), 220.0, "Activity");
@@ -18234,7 +18710,7 @@ index 899a3c7..3ce6fa6 100644
                          ui.set_width(220.0);
                          ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                          ui.add_space(4.0);
-@@ -3593,8 +4459,8 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
+@@ -3593,8 +4480,8 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
                      });
                  });
                  divider(ui);
@@ -18245,7 +18721,7 @@ index 899a3c7..3ce6fa6 100644
                  });
              }
          });
-@@ -3609,7 +4475,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
+@@ -3609,7 +4496,7 @@ fn settings_connections(app: &mut App, ui: &mut Ui) {
          let busy = app.lastfm_busy.load(Ordering::Relaxed);
          let desc = match &app.lastfm_user {
              Some(name) => format!("Scrobbling what you play to {name}'s profile."),
@@ -18254,7 +18730,7 @@ index 899a3c7..3ce6fa6 100644
              None => "Scrobble what you play to your Last.fm profile.".to_owned(),
          };
          let (mut connect, mut disconnect) = (false, false);
-@@ -3722,9 +4588,9 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3722,9 +4609,9 @@ fn network(app: &mut App, ui: &mut Ui) {
      use crate::proxy::{self, Setting};
      let same = |a: &Setting, b: &Setting| std::mem::discriminant(a) == std::mem::discriminant(b);
      let mut pick = None;
@@ -18266,7 +18742,7 @@ index 899a3c7..3ce6fa6 100644
              ui.set_width(220.0);
              ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
              ui.add_space(4.0);
-@@ -3754,7 +4620,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3754,7 +4641,7 @@ fn network(app: &mut App, ui: &mut Ui) {
              divider(ui);
              let desc = match proxy::system() {
                  Some(p) => format!("Windows is set to use {}.", proxy::redact(&p)),
@@ -18275,7 +18751,7 @@ index 899a3c7..3ce6fa6 100644
              };
              setting_row(ui, "Windows proxy", Some(&desc), |_| {});
          }
-@@ -3793,7 +4659,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3793,7 +4680,7 @@ fn network(app: &mut App, ui: &mut Ui) {
      let desc = match &result {
          Some(Some((_, msg))) => msg.clone(),
          Some(None) => "Checking…".to_owned(),
@@ -18284,7 +18760,7 @@ index 899a3c7..3ce6fa6 100644
      };
      setting_row(ui, "Test connection", Some(&desc), |ui| {
          if matches!(result, Some(None)) {
-@@ -3807,7 +4673,7 @@ fn network(app: &mut App, ui: &mut Ui) {
+@@ -3807,7 +4694,7 @@ fn network(app: &mut App, ui: &mut Ui) {
              *slot.lock().unwrap() = Some(None);
              app.backend.spawn(async move {
                  let out = match proxy::test(&s).await {
@@ -18293,7 +18769,7 @@ index 899a3c7..3ce6fa6 100644
                      Err(e) => (false, format!("Didn't connect: {e:#}")),
                  };
                  *slot.lock().unwrap() = Some(Some(out));
-@@ -3841,10 +4707,10 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
+@@ -3841,10 +4728,10 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
      let btn = dropdown_button(ui, if current.is_empty() { "Theme's font" } else { &current }, 220.0, "Font");
      let just_opened = btn.clicked();
      let mut picked = None;
@@ -18306,7 +18782,7 @@ index 899a3c7..3ce6fa6 100644
              ui.add_space(4.0);
              let mut row = |ui: &mut Ui, label: &str, value: &str| {
                  let on = current.eq_ignore_ascii_case(value);
-@@ -3889,43 +4755,64 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
+@@ -3889,43 +4776,64 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
  
  const SYSTEM_DEFAULT: &str = "Windows default";
  
@@ -18395,7 +18871,25 @@ index 899a3c7..3ce6fa6 100644
  }
  
  /// A dropdown's closed state: the chosen value and a chevron on a glass pill.
-@@ -3972,6 +4859,12 @@ pub(super) fn thousands(n: u64) -> String {
+@@ -3935,7 +4843,7 @@ pub(super) fn dropdown_button(ui: &mut Ui, value: &str, width: f32, name: &str)
+     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || open, 0.12);
+     ui.painter().rect_filled(rect, 10.0, theme::glass(0.08 + 0.05 * h));
+-    widgets::text_at(ui, pos2(rect.left() + 14.0, rect.center().y - 9.0), value, theme::regular(14.0), theme::text(), rect.width() - 44.0);
++    widgets::text_at(ui, pos2(rect.left() + 14.0, rect.center().y - 9.0), crate::i18n::t(value), theme::regular(14.0), theme::text(), rect.width() - 44.0);
+     let glyph = if open { theme::icon::CHEVRON_UP } else { theme::icon::CHEVRON_DOWN };
+     widgets::icon_at(ui, pos2(rect.right() - 18.0, rect.center().y), glyph, 15.0, theme::lerp_color(theme::text_dim(), theme::text(), h));
+     resp
+@@ -3950,7 +4858,7 @@ pub(super) fn option_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Resp
+         ui.painter().rect_filled(rect, 8.0, theme::glass(0.05 * selected as u8 as f32 + 0.08 * h));
+     }
+     let font = if selected { theme::semibold(14.0) } else { theme::regular(14.0) };
+-    widgets::text_at(ui, pos2(rect.left() + 12.0, rect.center().y - 9.0), label, font, theme::text(), rect.width() - 44.0);
++    widgets::text_at(ui, pos2(rect.left() + 12.0, rect.center().y - 9.0), crate::i18n::t(label), font, theme::text(), rect.width() - 44.0);
+     if selected {
+         widgets::icon_at(ui, pos2(rect.right() - 16.0, rect.center().y), theme::icon::CHECK, 15.0, theme::text());
+     }
+@@ -3972,15 +4880,21 @@ pub(super) fn thousands(n: u64) -> String {
  
  /// Small heading above a settings card, with an optional value on the right.
  pub(super) fn section_label(ui: &mut Ui, title: &str, value: Option<&str>) {
@@ -18407,8 +18901,19 @@ index 899a3c7..3ce6fa6 100644
 +fn section_label_at(ui: &mut Ui, title: &str, value: Option<&str>) -> Option<Rect> {
      let mut s = search_of(ui);
      if !s.words.is_empty() {
-         let on_name = settings_hit(title, &s.words);
-@@ -3991,15 +4884,64 @@ pub(super) fn section_label(ui: &mut Ui, title: &str, value: Option<&str>) {
+-        let on_name = settings_hit(title, &s.words);
++        let on_name = settings_hit(title, &s.words) || settings_hit(crate::i18n::t(title), &s.words);
+         let any_row = ui
+             .data(|d| d.get_temp::<SettingsRows>(rows_key()))
+             .unwrap_or_default()
+             .0
+             .iter()
+-            .any(|(sec, row, desc)| sec == title && (on_name || settings_hit(&format!("{row} {desc}"), &s.words)));
++            .any(|(sec, row, desc)| sec == title && (on_name || settings_hit(&format!("{row} {desc} {}", crate::i18n::t(row)), &s.words)));
+         s.shown = on_name || any_row;
+         s.all = on_name;
+         s.matched |= s.shown;
+@@ -3991,15 +4905,64 @@ pub(super) fn section_label(ui: &mut Ui, title: &str, value: Option<&str>) {
      s.section = title.to_owned();
      put_search(ui, &s);
      if !s.shown {
@@ -18441,7 +18946,7 @@ index 899a3c7..3ce6fa6 100644
 +        widgets::icon_at(ui, c, g, 15.0, theme::text());
 +        tx = rect.left() + 38.0;
 +    }
-+    ui.painter().text(pos2(tx, rect.center().y), Align2::LEFT_CENTER, title, theme::bold(17.0), theme::text());
++    ui.painter().text(pos2(tx, rect.center().y), Align2::LEFT_CENTER, crate::i18n::t(title), theme::bold(17.0), theme::text());
      if let Some(v) = value {
          ui.painter().text(pos2(rect.right() - 2.0, rect.center().y), Align2::RIGHT_CENTER, v, theme::semibold(13.0), theme::text_dim());
      }
@@ -18477,7 +18982,29 @@ index 899a3c7..3ce6fa6 100644
  }
  
  pub(super) fn settings_card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
-@@ -4137,8 +5079,13 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
+@@ -4024,8 +4987,8 @@ pub(super) fn setting_row(ui: &mut Ui, title: &str, desc: Option<&str>, control:
+     }
+     let w = ui.available_width();
+     let text_w = (w - 230.0).max(200.0);
+-    let title_g = widgets::galley(ui, title, theme::semibold(14.5), theme::text(), text_w);
+-    let desc_g = desc.map(|d| widgets::galley_wrapped(ui, d, theme::regular(12.5), theme::text_dim(), text_w, 3));
++    let title_g = widgets::galley(ui, crate::i18n::t(title), theme::semibold(14.5), theme::text(), text_w);
++    let desc_g = desc.map(|d| widgets::galley_wrapped(ui, crate::i18n::t(d), theme::regular(12.5), theme::text_dim(), text_w, 3));
+     let text_h = title_g.size().y + desc_g.as_ref().map_or(0.0, |g| g.size().y + 3.0);
+     let h = (text_h + 26.0).max(58.0);
+     let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+@@ -4048,8 +5011,8 @@ pub(super) fn open_row(ui: &mut Ui, title: &str, desc: &str) -> bool {
+     }
+     let w = ui.available_width();
+     let text_w = (w - 230.0).max(200.0);
+-    let title_g = widgets::galley(ui, title, theme::semibold(14.5), theme::text(), text_w);
+-    let desc_g = widgets::galley_wrapped(ui, desc, theme::regular(12.5), theme::text_dim(), text_w, 3);
++    let title_g = widgets::galley(ui, crate::i18n::t(title), theme::semibold(14.5), theme::text(), text_w);
++    let desc_g = widgets::galley_wrapped(ui, crate::i18n::t(desc), theme::regular(12.5), theme::text_dim(), text_w, 3);
+     let text_h = title_g.size().y + desc_g.size().y + 3.0;
+     let (rect, resp) = ui.allocate_exact_size(vec2(w, (text_h + 26.0).max(58.0)), Sense::click());
+     let resp = named(resp, title).on_hover_cursor(egui::CursorIcon::PointingHand);
+@@ -4137,8 +5100,13 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
      resp
  }
  
@@ -18584,10 +19111,10 @@ index 0ecb179..4c2a776 100644
          // it until the room agrees. Only hand seeks come through here — the sync's own
 diff --git a/src/ui/recap.rs b/src/ui/recap.rs
 new file mode 100644
-index 0000000..7172b4d
+index 0000000..09be35f
 --- /dev/null
 +++ b/src/ui/recap.rs
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,232 @@
 +//! The weekly recap: what was played Monday to Sunday, from the log in `stats`. Opened from
 +//! the card at the top of Settings, or from the card Home shows once a new week has begun.
 +
@@ -18606,8 +19133,6 @@ index 0000000..7172b4d
 +pub struct Open {
 +    /// Which week (see `stats::week_of`).
 +    pub week: i64,
-+    /// Waiting for the window's picture, to save the card from it.
-+    saving: bool,
 +}
 +
 +struct Week {
@@ -18654,7 +19179,7 @@ index 0000000..7172b4d
 +}
 +
 +pub fn open(app: &mut App, week: i64) {
-+    app.recap = Some(Open { week, saving: false });
++    app.recap = Some(Open { week });
 +}
 +
 +fn rim(ui: &Ui, rect: Rect, radius: f32) {
@@ -18676,12 +19201,12 @@ index 0000000..7172b4d
 +    ui.painter().rect_filled(rect, 18.0, theme::glass(0.07));
 +    rim(ui, rect, 18.0);
 +    super::shell::mark(ui, Rect::from_center_size(pos2(rect.left() + 38.0, rect.center().y), vec2(36.0, 36.0)), theme::text());
-+    ui.painter().text(pos2(rect.left() + 70.0, rect.center().y - 10.0), Align2::LEFT_CENTER, "Your week in music is ready", theme::semibold(16.0), theme::text());
++    ui.painter().text(pos2(rect.left() + 70.0, rect.center().y - 10.0), Align2::LEFT_CENTER, crate::i18n::t("Your week in music is ready"), theme::semibold(16.0), theme::text());
 +    ui.painter().text(pos2(rect.left() + 70.0, rect.center().y + 12.0), Align2::LEFT_CENTER, range(week), theme::regular(13.0), theme::text_dim());
 +    let (mut view, mut dismiss) = (false, false);
 +    let mut right = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(16.0, 0.0))).layout(egui::Layout::right_to_left(egui::Align::Center)));
-+    dismiss |= widgets::pill(&mut right, "Dismiss", Some(icon::X), false).clicked();
-+    view |= widgets::pill(&mut right, "View", None, true).clicked();
++    dismiss |= widgets::pill(&mut right, crate::i18n::t("Dismiss"), Some(icon::X), false).clicked();
++    view |= widgets::pill(&mut right, crate::i18n::t("View"), None, true).clicked();
 +    if view {
 +        open(app, week);
 +    }
@@ -18712,7 +19237,7 @@ index 0000000..7172b4d
 +
 +pub fn show(app: &mut App, ctx: &egui::Context) {
 +    let Some(state) = app.recap.as_ref() else { return };
-+    let (week, saving) = (state.week, state.saving);
++    let week = state.week;
 +    let data = gather(&app.stats, week);
 +    let mut card = Rect::NOTHING;
 +    let (mut save, mut close) = (false, false);
@@ -18731,32 +19256,15 @@ index 0000000..7172b4d
 +        });
 +        ui.add_space(12.0);
 +        ui.horizontal(|ui| {
-+            save = widgets::pill(ui, "Save image", Some(icon::DOWNLOAD), true).clicked();
-+            close = widgets::pill(ui, "Close", None, false).clicked();
++            save = widgets::pill(ui, crate::i18n::t("Save image"), Some(icon::DOWNLOAD), true).clicked();
++            close = widgets::pill(ui, crate::i18n::t("Close"), None, false).clicked();
 +        });
 +    });
 +    if save {
-+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
-+        if let Some(s) = app.recap.as_mut() {
-+            s.saving = true;
-+        }
-+    }
-+    if saving {
-+        let shot = ctx.input(|i| {
-+            i.events.iter().find_map(|e| match e {
-+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
-+                _ => None,
-+            })
-+        });
-+        match shot {
-+            Some(image) => {
-+                write_png(&image, card, ctx.pixels_per_point());
-+                if let Some(s) = app.recap.as_mut() {
-+                    s.saving = false;
-+                }
-+            }
-+            None => ctx.request_repaint(),
-+        }
++        // The picture arrives in a callback once the frame has been drawn.
++        let ppp = ctx.pixels_per_point();
++        ctx.request_screenshot(move |image| write_png(&image, card, ppp));
++        ctx.request_repaint();
 +    }
 +    if close || modal.should_close() {
 +        app.recap = None;
@@ -18769,7 +19277,7 @@ index 0000000..7172b4d
 +    super::shell::mark(ui, Rect::from_min_size(head.min, vec2(36.0, 36.0)), Color32::WHITE);
 +    ui.painter().text(pos2(head.right(), head.center().y), Align2::RIGHT_CENTER, range(week), theme::regular(13.0), DIM);
 +    ui.add_space(12.0);
-+    ui.label(RichText::new("Your week in music").font(theme::bold(28.0)).color(Color32::WHITE));
++    ui.label(RichText::new(crate::i18n::t("Your week in music")).font(theme::bold(28.0)).color(Color32::WHITE));
 +    ui.add_space(14.0);
 +    let gap = 10.0;
 +    let tw = (width - gap * 2.0) / 3.0;
@@ -18783,10 +19291,10 @@ index 0000000..7172b4d
 +        ui.painter().text(pos2(r.left() + 12.0, r.bottom() - 15.0), Align2::LEFT_CENTER, label, theme::semibold(11.5), DIM);
 +    }
 +    ui.add_space(14.0);
-+    ui.label(RichText::new("Top songs").font(theme::semibold(12.5)).color(DIM));
++    ui.label(RichText::new(crate::i18n::t("Top songs")).font(theme::semibold(12.5)).color(DIM));
 +    ui.add_space(6.0);
 +    if w.songs.is_empty() {
-+        ui.label(RichText::new("Play a few songs and they will show up here.").font(theme::regular(13.5)).color(DIM));
++        ui.label(RichText::new(crate::i18n::t("Play a few songs and they will show up here.")).font(theme::regular(13.5)).color(DIM));
 +    }
 +    for (i, (song, n)) in w.songs.iter().enumerate() {
 +        let (r, _) = ui.allocate_exact_size(vec2(width, 46.0), Sense::hover());
@@ -18800,7 +19308,7 @@ index 0000000..7172b4d
 +    }
 +    if let Some(artist) = &w.top_artist {
 +        ui.add_space(10.0);
-+        ui.label(RichText::new("Top artist").font(theme::semibold(12.5)).color(DIM));
++        ui.label(RichText::new(crate::i18n::t("Top artist")).font(theme::semibold(12.5)).color(DIM));
 +        ui.add_space(2.0);
 +        ui.label(RichText::new(artist).font(theme::bold(20.0)).color(Color32::WHITE));
 +    }
@@ -18831,7 +19339,7 @@ index 0000000..7172b4d
 +    let bytes: Vec<u8> = (y0..y1).flat_map(|y| shot.pixels[y * sw + x0..y * sw + x1].iter().flat_map(|p| [p.r(), p.g(), p.b(), 255])).collect();
 +    let Some(img) = image::RgbaImage::from_raw((x1 - x0) as u32, (y1 - y0) as u32, bytes) else { return };
 +    std::thread::spawn(move || {
-+        let path = rfd::FileDialog::new().set_title("Save weekly recap").add_filter("PNG image", &["png"]).set_file_name("Seven weekly recap.png").save_file();
++        let path = rfd::FileDialog::new().set_title(crate::i18n::t("Save weekly recap")).add_filter("PNG image", &["png"]).set_file_name("Seven weekly recap.png").save_file();
 +        if let Some(path) = path
 +            && let Err(e) = img.save(path)
 +        {
@@ -18949,7 +19457,7 @@ index 706e59a..74a85d6 100644
      }
  }
 diff --git a/src/ui/shell.rs b/src/ui/shell.rs
-index 96240d4..9c06abf 100644
+index 96240d4..2a2cf86 100644
 --- a/src/ui/shell.rs
 +++ b/src/ui/shell.rs
 @@ -3,6 +3,7 @@
@@ -20057,7 +20565,7 @@ index 96240d4..9c06abf 100644
 +                        ui.spacing_mut().item_spacing.x = 11.0;
 +                        let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
 +                        ui.painter().circle_filled(r.center(), 3.5, dot);
-+                        ui.label(egui::RichText::new(msg.as_str()).font(theme::regular(13.5)).color(Color32::from_white_alpha(236)));
++                        ui.label(egui::RichText::new(crate::i18n::t(msg.as_str())).font(theme::regular(13.5)).color(Color32::from_white_alpha(236)));
 +                    });
                  });
 +            specular_rim(&ctx.layer_painter(ui.layer_id()).with_clip_rect(ui.clip_rect()), shown.response.rect, 22.0, style, t);
@@ -20213,7 +20721,7 @@ index 0000000..c1373b3
 +}
 diff --git a/src/ui/tabbar.rs b/src/ui/tabbar.rs
 new file mode 100644
-index 0000000..b543842
+index 0000000..2497965
 --- /dev/null
 +++ b/src/ui/tabbar.rs
 @@ -0,0 +1,770 @@
@@ -20792,7 +21300,7 @@ index 0000000..b543842
 +    }
 +
 +    if let Some(p) = resp.hover_pos() {
-+        let _ = resp.clone().on_hover_text(TABS[tab_at(p.y)].name);
++        let _ = resp.clone().on_hover_text(crate::i18n::t(TABS[tab_at(p.y)].name));
 +    }
 +    // A tap opens the tab under it; a drag opens the one it is let go on.
 +    if resp.clicked() || resp.drag_stopped() {
@@ -21620,7 +22128,7 @@ index 821455d..06177c3 100644
                  app.toast(format!("Finished copying {name} from Spotify"));
              }
 diff --git a/src/ui/widgets.rs b/src/ui/widgets.rs
-index f44bea1..a42643e 100644
+index f44bea1..b79ab5f 100644
 --- a/src/ui/widgets.rs
 +++ b/src/ui/widgets.rs
 @@ -88,6 +88,43 @@ pub fn text_at(ui: &Ui, pos: Pos2, text: &str, font: egui::FontId, color: Color3
@@ -21676,7 +22184,15 @@ index f44bea1..a42643e 100644
      icon_at(ui, rect.center(), glyph, size * press, color);
      resp
  }
-@@ -239,7 +276,9 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -227,6 +264,7 @@ enum Mark {
+ }
+ 
+ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height: f32) -> Response {
++    let label = crate::i18n::t(label);
+     let s = height / 38.0;
+     // Laid out once; the colour is given when it's painted.
+     let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(14.0 * s), Color32::PLACEHOLDER);
+@@ -239,7 +277,9 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
      } else {
          (theme::glass(0.10 + 0.08 * h), theme::text())
      };
@@ -21687,7 +22203,15 @@ index f44bea1..a42643e 100644
      ui.painter().rect_filled(r, height / 2.0, fill);
      let mut x = r.left() + 18.0 * s;
      if let Some(mark) = mark {
-@@ -371,6 +410,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
+@@ -257,6 +297,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+ 
+ /// Selectable chip (home moods, library tabs).
+ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
++    let label = crate::i18n::t(label);
+     let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(13.5), Color32::PLACEHOLDER);
+     let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + 28.0, 34.0), Sense::click());
+     let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
+@@ -371,6 +412,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
      paint_remote(ui, &url, rect, radius, uv, Color32::WHITE);
  }
  
@@ -21727,7 +22251,7 @@ index f44bea1..a42643e 100644
  /// Paint the cover cropped to fill `rect` (any aspect), tinted, for full-bleed backdrops.
  pub fn paint_cover_fill(ui: &Ui, rect: Rect, thumbs: &[Thumb], tint: Color32) {
      let ppp = ui.ctx().pixels_per_point();
-@@ -604,6 +676,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
+@@ -604,6 +678,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
  /// [`card`] at a shape other than the square sleeve. Motion only plays on a square
  /// tile: a sleeve is cut from square art.
  pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool, acts: &mut Vec<Action>, sprite: Option<&MotionSprite>) {
@@ -21747,7 +22271,7 @@ index f44bea1..a42643e 100644
      let art_h = width * shape.aspect();
      let (rect, resp) = ui.allocate_exact_size(vec2(width, shape.height(width)), Sense::click());
      if !ui.is_rect_visible(rect) {
-@@ -614,7 +699,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -614,7 +701,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      // card must stay "hovered" while the pointer is on it or the button would vanish.
      // Its own menu holding the tile open, the way the site keeps the mark lit while its
      // menu is up.
@@ -21756,7 +22280,7 @@ index f44bea1..a42643e 100644
      let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.contains_pointer() || menu_up, 0.22);
      let img = Rect::from_min_size(rect.min, vec2(width, art_h));
      let radius = if c.round {
-@@ -623,9 +708,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -623,9 +710,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          theme::card_radius().min(art_h / 2.0).min(width / 2.0)
      };
      if shape == Shape::Square {
@@ -21768,7 +22292,7 @@ index f44bea1..a42643e 100644
      }
      // The motion sleeve plays over the still, under the hover shade and play button.
      if let Some(s) = sprite {
-@@ -646,33 +731,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -646,33 +733,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      let rise = 6.0 * (1.0 - h);
      let poster = shape == Shape::Poster;
      let edge = inset + disc / 2.0;
@@ -21828,7 +22352,7 @@ index f44bea1..a42643e 100644
          }
      }
      let tcolor = theme::text();
-@@ -692,11 +793,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -692,11 +795,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          linked_text(ui, pos2(rect.left(), sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::text_dim(), width, acts);
      }
      // The site carries no options mark in the caption: the one over the artwork is the menu.
@@ -21845,7 +22369,7 @@ index f44bea1..a42643e 100644
  
      if play_hit {
          match &c.target {
-@@ -704,7 +806,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -704,7 +808,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
              Target::Song(t) => acts.push(Action::Radio(t.clone())),
              t => acts.push(Action::PlayCollection(t.clone(), false)),
          }
@@ -21854,7 +22378,7 @@ index f44bea1..a42643e 100644
          acts.push(Action::Open(c.target.clone()));
      }
  }
-@@ -724,6 +826,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -724,6 +828,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
              if menu_action(ui, None, "Open") {
                  acts.push(Action::Open(t.clone()));
              }
@@ -21881,7 +22405,7 @@ index f44bea1..a42643e 100644
              ui.separator();
              if menu_action(ui, None, "Copy link") {
                  acts.push(Action::Share(t.clone()));
-@@ -736,6 +858,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -736,6 +860,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
  pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Response {
      let response = named(ui.interact(rect, id, Sense::click()), label)
          .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -21893,7 +22417,15 @@ index f44bea1..a42643e 100644
      if response.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
          ui.painter().rect_filled(rect, 7.0, theme::glass(0.16));
      }
-@@ -857,14 +984,34 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
+@@ -745,6 +874,7 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
+ }
+ 
+ fn menu_row(ui: &mut Ui, label: &str, draw: impl FnOnce(&Ui, Pos2, Color32)) -> bool {
++    let label = crate::i18n::t(label);
+     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+     let response = named(response, label).on_hover_cursor(egui::CursorIcon::PointingHand);
+     if response.hovered() {
+@@ -857,14 +987,34 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
          (false, false) => (egui::RectAlign::TOP_START, above),
          (false, true) => (egui::RectAlign::TOP_END, above),
      };
@@ -21930,7 +22462,7 @@ index f44bea1..a42643e 100644
  pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<&(String, Option<String>)>, queue_move: Option<(usize, bool, bool)>, acts: &mut Vec<Action>) {
      ui.set_width(MENU_W);
      ui.add_space(3.0);
-@@ -1201,7 +1348,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
+@@ -1201,7 +1351,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
          (sub, _) => sub,
      };
      let title_y = if sub.is_some() { cy - 18.0 } else { cy - 9.0 };

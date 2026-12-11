@@ -1,3 +1,8 @@
+## Language
+
+- New in Settings > Appearance: Language (English or Indonesia), also on the first setup screen. It starts from your computer's language.
+- Indonesian covers navigation, menus, buttons and setting names; pop-up notices and the Terms are still English.
+
 ## Thinner Clock mode seek bar
 
 - The seek bar in Clock mode is thin until the pointer is on it.
