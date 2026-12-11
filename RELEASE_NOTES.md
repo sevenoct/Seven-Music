@@ -1,3 +1,12 @@
+## Settings in groups
+
+- Settings now opens on Account and your card, as before, with one glass tile for each group underneath: Appearance, Discord, Discord card, Last.fm and all the others.
+- Tap a tile to open that group on its own page. A liquid glass pill at the top left carries the group's name; tap it to go back to Settings.
+- The search box stays at the top of every page and still looks through all the groups at once. Clear it and you are back where you were.
+- The logo's tap opens About Seven, and the link under Appearance > Outline opens Dynamic island, each on its own page.
+- Listen together opens straight from its tile, and its back pill now says Settings.
+- Fixed: Listen together could open empty when it was opened from a search.
+
 ## Smooth light on glass
 
 - The light under the pointer on liquid glass (dialogs, buttons, cards, the rail) is now one soft glow that fades out smoothly, instead of stacked circles with a visible edge. On dialogs and big cards it follows the pointer up and down too, and is kept small so it does not wash over the window. It also fades in as the pointer enters a button or card instead of popping on.
