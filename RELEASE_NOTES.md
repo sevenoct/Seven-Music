@@ -7,6 +7,8 @@
 - Liquid motion: springy press, switches and menu highlight that stretch, menus and dialogs that pop open, a light under the pointer, held buttons that lean after it.
 - The sidebar pill has the same glass: outline, springy swell, a lens while held and a light under the pointer.
 - Onboarding pops open and its buttons are glass; dialogs wear the Specular outline.
+- The artist page buttons and the carousel Play/Pause are liquid glass too.
+- Full player: Best Part, star, three dots, output, sleep timer and the audio quality label are liquid glass with Specular 26 and 27; Default and No outline look as before.
 - Glass edges follow Settings > Appearance > Outline.
 
 ## Language
