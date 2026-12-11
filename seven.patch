@@ -22477,7 +22477,7 @@ index 821455d..06177c3 100644
                  app.toast(format!("Finished copying {name} from Spotify"));
              }
 diff --git a/src/ui/widgets.rs b/src/ui/widgets.rs
-index f44bea1..26bc345 100644
+index f44bea1..c1f820a 100644
 --- a/src/ui/widgets.rs
 +++ b/src/ui/widgets.rs
 @@ -88,6 +88,43 @@ pub fn text_at(ui: &Ui, pos: Pos2, text: &str, font: egui::FontId, color: Color3
@@ -22524,7 +22524,7 @@ index f44bea1..26bc345 100644
  /// Single-line text whose artist names are links: underlined on hover, and a click
  /// opens the artist's page. Names without a channel id stay plain text.
  #[allow(clippy::too_many_arguments)]
-@@ -189,18 +226,232 @@ pub fn heart(ui: &Ui, center: Pos2, size: f32, fill: f32, outline: Color32, fill
+@@ -189,18 +226,269 @@ pub fn heart(ui: &Ui, center: Pos2, size: f32, fill: f32, outline: Color32, fill
      }
  }
  
@@ -22583,15 +22583,52 @@ index f44bea1..26bc345 100644
 +    Rect::from_center_size(plate.center() + d * 0.6, plate.size() + d.abs())
 +}
 +
-+/// The light on the glass, under the pointer. Kept inside the shape's round ends.
++/// The light on the glass, under the pointer: one soft round glow that fades smoothly to
++/// nothing at its edge (no rings, no hard rim). It follows the pointer both ways and stays
++/// inside the shape; on a big window it is capped so it does not flood the whole card.
 +pub fn glint(p: &egui::Painter, rect: Rect) {
 +    let Some(at) = p.ctx().pointer_hover_pos().filter(|at| rect.contains(*at)) else { return };
-+    let r = rect.height().min(rect.width()) * 0.45;
++    let r = (rect.height().min(rect.width()) * 0.45).min(150.0);
 +    let x = at.x.clamp(rect.left() + r, (rect.right() - r).max(rect.left() + r));
-+    let c = pos2(x, rect.center().y);
-+    for k in [1.0, 0.7, 0.4] {
-+        p.circle_filled(c, r * k, theme::glass(0.025));
++    let y = at.y.clamp(rect.top() + r, (rect.bottom() - r).max(rect.top() + r));
++    // Fades in over the first few pixels inside the edge, so it never pops on as the pointer
++    // enters a button or card.
++    let edge = (at.x - rect.left()).min(rect.right() - at.x).min(at.y - rect.top()).min(rect.bottom() - at.y);
++    let reach = 14.0_f32.min(rect.height().min(rect.width()) * 0.3).max(1.0);
++    let u = (edge / reach).clamp(0.0, 1.0);
++    let fade = u * u * (3.0 - 2.0 * u);
++    let base = theme::glass(0.07 * fade).to_array();
++    const RINGS: usize = 14;
++    const SEGS: usize = 40;
++    let mut mesh = egui::Mesh::default();
++    let c = pos2(x, y);
++    mesh.colored_vertex(c, Color32::from_rgba_premultiplied(base[0], base[1], base[2], base[3]));
++    for i in 1..=RINGS {
++        let t = i as f32 / RINGS as f32;
++        // Smoothstep falloff: flat at the middle, zero slope at the edge.
++        let k = 1.0 - t * t * (3.0 - 2.0 * t);
++        let col = Color32::from_rgba_premultiplied(
++            (base[0] as f32 * k) as u8,
++            (base[1] as f32 * k) as u8,
++            (base[2] as f32 * k) as u8,
++            (base[3] as f32 * k) as u8,
++        );
++        for j in 0..SEGS {
++            let a = j as f32 / SEGS as f32 * std::f32::consts::TAU;
++            mesh.colored_vertex(c + vec2(a.cos(), a.sin()) * (r * t), col);
++        }
 +    }
++    let ring = |i: usize, j: usize| (1 + (i - 1) * SEGS + j % SEGS) as u32;
++    for j in 0..SEGS {
++        mesh.add_triangle(0, ring(1, j), ring(1, j + 1));
++    }
++    for i in 1..RINGS {
++        for j in 0..SEGS {
++            mesh.add_triangle(ring(i, j), ring(i + 1, j), ring(i + 1, j + 1));
++            mesh.add_triangle(ring(i, j), ring(i + 1, j + 1), ring(i, j + 1));
++        }
++    }
++    p.add(egui::Shape::mesh(mesh));
 +}
 +
 +/// The chosen Specular outline round a dialog already on screen. Default and No outline
@@ -22762,7 +22799,7 @@ index f44bea1..26bc345 100644
      resp
  }
  
-@@ -227,6 +478,7 @@ enum Mark {
+@@ -227,6 +515,7 @@ enum Mark {
  }
  
  fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height: f32) -> Response {
@@ -22770,7 +22807,7 @@ index f44bea1..26bc345 100644
      let s = height / 38.0;
      // Laid out once; the colour is given when it's painted.
      let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(14.0 * s), Color32::PLACEHOLDER);
-@@ -239,8 +491,15 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -239,8 +528,15 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
      } else {
          (theme::glass(0.10 + 0.08 * h), theme::text())
      };
@@ -22788,7 +22825,7 @@ index f44bea1..26bc345 100644
      let mut x = r.left() + 18.0 * s;
      if let Some(mark) = mark {
          // Sized by ink, not by box: Apple's triangle fills more of its square than the
-@@ -257,6 +516,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -257,6 +553,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
  
  /// Selectable chip (home moods, library tabs).
  pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
@@ -22796,7 +22833,7 @@ index f44bea1..26bc345 100644
      let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(13.5), Color32::PLACEHOLDER);
      let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + 28.0, 34.0), Sense::click());
      let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
-@@ -274,7 +534,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
+@@ -274,7 +571,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
      };
      let off_fill = if style == ChipStyle::Outline { theme::glass(0.04 * h) } else { theme::glass(0.09 + 0.06 * h) };
      let fill = theme::lerp_color(off_fill, on_fill, s);
@@ -22809,7 +22846,7 @@ index f44bea1..26bc345 100644
      if style == ChipStyle::Outline {
          ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::glass(0.3 * (1.0 - s))), egui::StrokeKind::Inside);
      }
-@@ -371,6 +635,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
+@@ -371,6 +672,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
      paint_remote(ui, &url, rect, radius, uv, Color32::WHITE);
  }
  
@@ -22849,7 +22886,7 @@ index f44bea1..26bc345 100644
  /// Paint the cover cropped to fill `rect` (any aspect), tinted, for full-bleed backdrops.
  pub fn paint_cover_fill(ui: &Ui, rect: Rect, thumbs: &[Thumb], tint: Color32) {
      let ppp = ui.ctx().pixels_per_point();
-@@ -604,6 +901,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
+@@ -604,6 +938,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
  /// [`card`] at a shape other than the square sleeve. Motion only plays on a square
  /// tile: a sleeve is cut from square art.
  pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool, acts: &mut Vec<Action>, sprite: Option<&MotionSprite>) {
@@ -22869,7 +22906,7 @@ index f44bea1..26bc345 100644
      let art_h = width * shape.aspect();
      let (rect, resp) = ui.allocate_exact_size(vec2(width, shape.height(width)), Sense::click());
      if !ui.is_rect_visible(rect) {
-@@ -614,7 +924,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -614,7 +961,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      // card must stay "hovered" while the pointer is on it or the button would vanish.
      // Its own menu holding the tile open, the way the site keeps the mark lit while its
      // menu is up.
@@ -22878,7 +22915,7 @@ index f44bea1..26bc345 100644
      let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.contains_pointer() || menu_up, 0.22);
      let img = Rect::from_min_size(rect.min, vec2(width, art_h));
      let radius = if c.round {
-@@ -623,9 +933,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -623,9 +970,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          theme::card_radius().min(art_h / 2.0).min(width / 2.0)
      };
      if shape == Shape::Square {
@@ -22890,7 +22927,7 @@ index f44bea1..26bc345 100644
      }
      // The motion sleeve plays over the still, under the hover shade and play button.
      if let Some(s) = sprite {
-@@ -646,33 +956,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -646,33 +993,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      let rise = 6.0 * (1.0 - h);
      let poster = shape == Shape::Poster;
      let edge = inset + disc / 2.0;
@@ -22950,7 +22987,7 @@ index f44bea1..26bc345 100644
          }
      }
      let tcolor = theme::text();
-@@ -692,11 +1018,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -692,11 +1055,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          linked_text(ui, pos2(rect.left(), sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::text_dim(), width, acts);
      }
      // The site carries no options mark in the caption: the one over the artwork is the menu.
@@ -22967,7 +23004,7 @@ index f44bea1..26bc345 100644
  
      if play_hit {
          match &c.target {
-@@ -704,7 +1031,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -704,7 +1068,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
              Target::Song(t) => acts.push(Action::Radio(t.clone())),
              t => acts.push(Action::PlayCollection(t.clone(), false)),
          }
@@ -22976,7 +23013,7 @@ index f44bea1..26bc345 100644
          acts.push(Action::Open(c.target.clone()));
      }
  }
-@@ -724,6 +1051,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -724,6 +1088,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
              if menu_action(ui, None, "Open") {
                  acts.push(Action::Open(t.clone()));
              }
@@ -23003,7 +23040,7 @@ index f44bea1..26bc345 100644
              ui.separator();
              if menu_action(ui, None, "Copy link") {
                  acts.push(Action::Share(t.clone()));
-@@ -736,6 +1083,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -736,6 +1120,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
  pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Response {
      let response = named(ui.interact(rect, id, Sense::click()), label)
          .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -23015,7 +23052,7 @@ index f44bea1..26bc345 100644
      if response.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
          ui.painter().rect_filled(rect, 7.0, theme::glass(0.16));
      }
-@@ -745,10 +1097,23 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
+@@ -745,10 +1134,23 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
  }
  
  fn menu_row(ui: &mut Ui, label: &str, draw: impl FnOnce(&Ui, Pos2, Color32)) -> bool {
@@ -23040,7 +23077,7 @@ index f44bea1..26bc345 100644
      }
      let color = if response.hovered() { theme::text() } else { theme::text_dim() };
      draw(ui, pos2(rect.right() - 19.0, rect.center().y), color);
-@@ -857,14 +1222,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
+@@ -857,14 +1259,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
          (false, false) => (egui::RectAlign::TOP_START, above),
          (false, true) => (egui::RectAlign::TOP_END, above),
      };
@@ -23078,7 +23115,7 @@ index f44bea1..26bc345 100644
  pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<&(String, Option<String>)>, queue_move: Option<(usize, bool, bool)>, acts: &mut Vec<Action>) {
      ui.set_width(MENU_W);
      ui.add_space(3.0);
-@@ -1201,7 +1587,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
+@@ -1201,7 +1624,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
          (sub, _) => sub,
      };
      let title_y = if sub.is_some() { cy - 18.0 } else { cy - 9.0 };

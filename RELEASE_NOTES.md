@@ -1,3 +1,7 @@
+## Smooth light on glass
+
+- The light under the pointer on liquid glass (dialogs, buttons, cards, the rail) is now one soft glow that fades out smoothly, instead of stacked circles with a visible edge. On dialogs and big cards it follows the pointer up and down too, and is kept small so it does not wash over the window. It also fades in as the pointer enters a button or card instead of popping on.
+
 ## Liquid glass windows
 
 - With Specular 26 or Specular 27, dialogs and the setup card are liquid glass: a see-through dark fill with the dimmed page showing behind it, a soft light along the top edge, a light under the pointer and the lit edge (no grey line). This covers Add to playlist, New and Edit playlist, Delete, About, Collaborate, Share lyrics, release notes, version history, keyboard shortcuts and the setup card. Default and No outline look as before.
