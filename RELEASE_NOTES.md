@@ -1,3 +1,23 @@
+## Visualizer off on a new install
+
+- A fresh install now starts with the Visualizer (the thin bars beside the player) off. Turn it on in Settings > Player appearance. Anyone who has already run Seven keeps what they chose.
+
+## No light under the pointer
+
+- Removed: the soft light that followed the pointer on liquid glass (dialogs, the setup card, buttons, cards, the rail, Settings tiles). The glass keeps its lit edge, the light along its top, and its springy press.
+
+## Discord in one group
+
+- The Discord card's settings (Lead with the song, Show audio quality, Customize the card, and the Activity and Name that open with it) now sit in the Discord group, under its switch. The separate Discord card group is gone. They still show only while Discord is on.
+
+## Blobs on pages removed
+
+- Removed: Settings > Appearance > Blobs on pages. Browse pages sit on plain black, with the gradient of each playlist's or album's own cover on top.
+
+## Playlist and album background stays put
+
+- Fixed: on a playlist or album, scrolling down a long way could turn the coloured background black all at once when the scrolling paused. The gradient now stays in place behind the list while you scroll.
+
 ## No flicker when maximized
 
 - The screen no longer flashes when the window is maximized and you press the Windows key, open the Start menu, use Alt+Tab or change the volume with the keyboard (F7/F8). It is always on now, so there is nothing to switch.
