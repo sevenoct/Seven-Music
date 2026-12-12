@@ -1,6 +1,6 @@
 ## Windows in the same glass as the buttons
 
-- With Specular 26 or 27, dialogs and cards take the grey of the "Jump back in" cards, nearly solid, without the light along their top edge.
+- With Specular 26 or 27, dialogs and cards take the grey of the "Jump back in" cards, solid, without the light along their top edge.
 - The page behind every window is now dimmed by the same, lighter amount.
 
 ## Shortcuts card

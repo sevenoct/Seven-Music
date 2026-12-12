@@ -12467,10 +12467,10 @@ index 288ad8c..d5a4093 100644
  
 diff --git a/src/ui/hasan.rs b/src/ui/hasan.rs
 new file mode 100644
-index 0000000..4747d50
+index 0000000..8f3ea9e
 --- /dev/null
 +++ b/src/ui/hasan.rs
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,204 @@
 +//! The hidden card: seven quick taps on the mark at the bottom left open it. It is private, so
 +//! its words stay out of the translation table and follow the app's language from here. The
 +//! title and Hasan Mode's description are always as written.
@@ -12528,65 +12528,102 @@ index 0000000..4747d50
 +    });
 +}
 +
++const CARD_W: f32 = 620.0;
++const PAD: f32 = 36.0;
++const GAP: f32 = 10.0;
++
 +fn switch_row(ui: &mut Ui, title: &str, note: &str, on: &mut bool) {
 +    ui.horizontal(|ui| {
-+        ui.vertical(|ui| {
-+            ui.set_width(ui.available_width() - 60.0);
++        let text_w = (ui.available_width() - 64.0).max(100.0);
++        ui.allocate_ui_with_layout(vec2(text_w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
++            ui.set_width(text_w);
 +            ui.label(egui::RichText::new(title).font(theme::bold(15.0)).color(theme::text()));
++            ui.add_space(3.0);
 +            ui.label(egui::RichText::new(note).font(theme::regular(12.0)).color(theme::text_dim()));
 +        });
++        ui.add_space(12.0);
 +        super::pages::toggle(ui, on, title);
 +    });
-+    ui.add_space(22.0);
 +}
 +
-+fn left(app: &App, ui: &mut Ui) {
++/// The time together as six equal boxes.
++fn countdown(ui: &mut Ui, indonesian: bool) {
++    let unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
++    let names = if indonesian { ["Tahun", "Bulan", "Hari", "Jam", "Menit", "Detik"] } else { ["Years", "Months", "Days", "Hours", "Minutes", "Seconds"] };
++    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 72.0), egui::Sense::hover());
++    let w = (row.width() - 5.0 * GAP) / 6.0;
++    for (i, (value, name)) in elapsed(unix + WIB).into_iter().zip(names).enumerate() {
++        let r = egui::Rect::from_min_size(row.min + vec2(i as f32 * (w + GAP), 0.0), vec2(w, row.height()));
++        ui.painter().rect_filled(r, 14.0, theme::glass(0.07));
++        ui.painter().text(r.center() - vec2(0.0, 9.0), egui::Align2::CENTER_CENTER, value.to_string(), theme::bold(26.0), theme::text());
++        ui.painter().text(r.center() + vec2(0.0, 20.0), egui::Align2::CENTER_CENTER, name, theme::regular(11.5), theme::text_dim());
++    }
++}
++
++/// Three buttons of one width across the card. Returns the one clicked.
++fn buttons(ui: &mut Ui, labels: [&str; 3]) -> Option<usize> {
++    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), egui::Sense::hover());
++    let w = (row.width() - 2.0 * GAP) / 3.0;
++    let mut clicked = None;
++    for (i, label) in labels.into_iter().enumerate() {
++        let r = egui::Rect::from_min_size(row.min + vec2(i as f32 * (w + GAP), 0.0), vec2(w, row.height()));
++        let resp = ui.interact(r, egui::Id::new(("hasan-button", i)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
++        let hot = theme::anim_bool(ui.ctx(), resp.id, resp.hovered(), 0.15);
++        widgets::glass_plate(ui.painter(), r, 21.0, theme::glass(0.08 + 0.08 * hot), 1.0);
++        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, label, theme::semibold(13.5), theme::text());
++        if resp.clicked() {
++            clicked = Some(i);
++        }
++    }
++    clicked
++}
++
++fn body(app: &mut App, ui: &mut Ui) {
 +    let id = app.language == 1;
 +    let pick = |en: &'static str, indo: &'static str| if id { indo } else { en };
-+    let note = |ui: &mut Ui, s: String, size: f32| {
++    let dim = |ui: &mut Ui, s: &str, size: f32| {
 +        ui.label(egui::RichText::new(s).font(theme::regular(size)).color(theme::text_dim()));
 +    };
-+    let words = pick("Maudia Indah Yustika, of all the songs there are, you're still my favorite.", "Maudia Indah Yustika, dari sekian banyak lagu, kamu tetap favoritku.");
-+    ui.label(egui::RichText::new(words).font(theme::bold(17.0)).color(Color32::from_rgb(255, 143, 177)));
-+    ui.add_space(26.0);
-+    note(ui, pick("Together for", "Sudah bersama selama").to_owned(), 13.0);
-+    ui.add_space(6.0);
-+    let unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-+    let t = elapsed(unix + WIB);
-+    let names = if id { ["tahun", "bulan", "hari", "jam", "menit", "detik"] } else { ["year", "month", "day", "hour", "minute", "second"] };
-+    for from in [0, 3] {
-+        let line = (from..from + 3).map(|i| format!("{} {}{}", t[i], names[i], if !id && t[i] != 1 { "s" } else { "" })).collect::<Vec<_>>().join("   ");
-+        ui.label(egui::RichText::new(line).font(theme::bold(21.0)).color(theme::text()));
++    ui.vertical_centered(|ui| {
++        ui.label(egui::RichText::new("HASAN GANTENG").font(theme::bold(44.0)).color(theme::text()));
++        dim(ui, pick("A little flicker is fine, as long as it runs smoothly.", "Kedip dikit nggak apa-apa, yang penting lancar."), 13.5);
++        ui.add_space(22.0);
++        let words = pick("Maudia Indah Yustika, of all the songs there are, you're still my favorite.", "Maudia Indah Yustika, dari sekian banyak lagu, kamu tetap favoritku.");
++        ui.label(egui::RichText::new(words).font(theme::bold(15.0)).color(Color32::from_rgb(255, 143, 177)));
++        ui.add_space(12.0);
++        dim(ui, pick("Together for", "Sudah bersama selama"), 12.0);
++    });
++    ui.add_space(8.0);
++    countdown(ui, id);
++    ui.add_space(18.0);
++    egui::Frame::new().fill(theme::glass(0.05)).corner_radius(16).inner_margin(Margin::symmetric(18, 14)).show(ui, |ui| {
++        ui.set_width(ui.available_width());
++        switch_row(ui, "Hasan Mode", "Seperti sebelum anti-kedip: lebih enteng, tapi bisa berkedip saat maximize.", &mut app.hasan_mode);
++        if app.hasan_mode != crate::ui::titlebar::HASAN_MODE.load(Ordering::Relaxed) {
++            ui.add_space(4.0);
++            ui.label(egui::RichText::new(pick("Applies after you restart Seven.", "Berlaku setelah Restart Seven.")).font(theme::bold(12.0)).color(Color32::from_rgb(255, 202, 40)));
++        }
++        ui.add_space(14.0);
++        switch_row(ui, pick("FPS counter", "Penghitung FPS"), pick("A small number at the top left.", "Angka kecil di kiri atas."), &mut app.fps_counter);
++    });
++    ui.add_space(14.0);
++    match buttons(ui, [pick("Replay setup", "Ulangi onboarding"), pick("Open data folder", "Buka folder data"), "Restart Seven"]) {
++        Some(0) => {
++            app.onboard = Some(Default::default());
++            app.egg = false;
++        }
++        Some(1) => {
++            let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
++            let _ = std::process::Command::new(program).arg(app.backend.data_dir()).spawn();
++        }
++        Some(_) => app.restart(ui.ctx()),
++        None => {}
 +    }
-+    ui.add_space(28.0);
++    ui.add_space(14.0);
 +    let size = ui.ctx().content_rect().size();
 +    let renderer = if app.wgpu_renderer { "Vulkan (wgpu)" } else { "OpenGL" };
-+    note(ui, format!("Seven v{} · {} {}", crate::update::current_version(), std::env::consts::OS, std::env::consts::ARCH), 12.5);
-+    note(ui, format!("Renderer: {renderer}"), 12.5);
-+    note(ui, format!("{} {:.0} x {:.0} · {} {:.0}%", pick("Window", "Jendela"), size.x, size.y, pick("scale", "skala"), ui.ctx().pixels_per_point() * 100.0), 12.5);
-+}
-+
-+fn right(app: &mut App, ui: &mut Ui) {
-+    let id = app.language == 1;
-+    let pick = |en: &'static str, indo: &'static str| if id { indo } else { en };
-+    switch_row(ui, "Hasan Mode", "Seperti sebelum anti-kedip: lebih enteng, tapi bisa berkedip saat maximize.", &mut app.hasan_mode);
-+    if app.hasan_mode != crate::ui::titlebar::HASAN_MODE.load(Ordering::Relaxed) {
-+        ui.label(egui::RichText::new(pick("Applies after you restart Seven.", "Berlaku setelah Restart Seven.")).font(theme::bold(12.0)).color(Color32::from_rgb(255, 202, 40)));
-+        ui.add_space(14.0);
-+    }
-+    switch_row(ui, pick("FPS counter", "Penghitung FPS"), pick("A small number at the top left.", "Angka kecil di kiri atas."), &mut app.fps_counter);
-+    ui.spacing_mut().item_spacing.y = 12.0;
-+    if widgets::pill(ui, pick("Replay setup", "Ulangi onboarding"), None, false).clicked() {
-+        app.onboard = Some(Default::default());
-+        app.egg = false;
-+    }
-+    if widgets::pill(ui, pick("Open data folder", "Buka folder data"), None, false).clicked() {
-+        let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
-+        let _ = std::process::Command::new(program).arg(app.backend.data_dir()).spawn();
-+    }
-+    if widgets::pill(ui, "Restart Seven", None, true).clicked() {
-+        app.restart(ui.ctx());
-+    }
++    let info = format!("Seven v{} · {} {} · {renderer} · {:.0} x {:.0} · {:.0}%", crate::update::current_version(), std::env::consts::OS, std::env::consts::ARCH, size.x, size.y, ui.ctx().pixels_per_point() * 100.0);
++    ui.vertical_centered(|ui| dim(ui, &info, 11.5));
 +}
 +
 +pub fn show(app: &mut App, ctx: &egui::Context) {
@@ -12597,38 +12634,29 @@ index 0000000..4747d50
 +        return;
 +    }
 +    let glass = egui::Frame::new()
-+        .fill(widgets::glass_fill(Color32::from_rgba_unmultiplied(0x13, 0x13, 0x13, 250)))
++        .fill(widgets::glass_fill(Color32::from_rgb(0x13, 0x13, 0x13)))
 +        .stroke(if widgets::specular_on() { Stroke::NONE } else { Stroke::new(1.5, Color32::from_white_alpha(16)) })
 +        .corner_radius(28)
-+        .inner_margin(Margin::symmetric(48, 36));
++        .inner_margin(Margin::same(PAD as i8));
 +    let screen = ctx.content_rect();
 +    // Only its own button closes it: a click beside the card, or Esc, is ignored.
 +    let modal = egui::Modal::new(egui::Id::new("hasan-card")).frame(glass).backdrop_color(super::widgets::backdrop()).show(ctx, |ui| {
-+        ui.set_width(820.0_f32.min(screen.width() - 140.0));
-+        let max_h = (screen.height() - 120.0).max(200.0);
++        let w = CARD_W.min(screen.width() - 2.0 * PAD - 48.0);
++        ui.set_width(w);
++        let top = ui.cursor().min;
++        let max_h = (screen.height() - 2.0 * PAD - 40.0).max(200.0);
 +        // Without the minimum, a new window of egui's holds the list to 400 points.
-+        egui::ScrollArea::vertical().max_height(max_h).min_scrolled_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
-+            ui.vertical_centered(|ui| {
-+                ui.label(egui::RichText::new("HASAN GANTENG").font(theme::bold(48.0)).color(theme::text()));
-+                ui.add_space(6.0);
-+                let line = if app.language == 1 { "Kedip dikit nggak apa-apa, yang penting lancar." } else { "A little flicker is fine, as long as it runs smoothly." };
-+                ui.label(egui::RichText::new(line).font(theme::regular(14.0)).color(theme::text_dim()));
-+            });
-+            ui.add_space(36.0);
-+            ui.spacing_mut().item_spacing.x = 56.0;
-+            ui.columns(2, |cols| {
-+                // Columns justify their text by default, which spreads the words apart.
-+                let plain = egui::Layout::top_down(egui::Align::Min);
-+                cols[0].with_layout(plain, |ui| left(app, ui));
-+                cols[1].with_layout(plain, |ui| right(app, ui));
-+            });
-+            ui.add_space(24.0);
-+            ui.vertical_centered(|ui| {
-+                if widgets::pill(ui, if app.language == 1 { "Tutup" } else { "Close" }, Some(theme::icon::X), false).clicked() {
-+                    app.egg = false;
-+                }
-+            });
-+        });
++        egui::ScrollArea::vertical().max_height(max_h).min_scrolled_height(max_h).auto_shrink([false, true]).show(ui, |ui| body(app, ui));
++        // The round close mark in the card's top right corner.
++        let at = egui::pos2(top.x + w + PAD - 32.0, top.y - PAD + 32.0);
++        let r = egui::Rect::from_center_size(at, vec2(34.0, 34.0));
++        let resp = ui.interact(r, egui::Id::new("hasan-close"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
++        let hot = theme::anim_bool(ui.ctx(), resp.id, resp.hovered(), 0.12);
++        widgets::glass_plate(ui.painter(), r, 17.0, theme::glass(0.08 + 0.10 * hot), 1.0);
++        widgets::icon_at(ui, at, theme::icon::X, 15.0, theme::text());
++        if resp.clicked() {
++            app.egg = false;
++        }
 +    });
 +    super::widgets::window_rim(ctx, &modal.response, 28.0);
 +    // The countdown moves once a second.
@@ -23412,7 +23440,7 @@ index 821455d..06177c3 100644
                  app.toast(format!("Finished copying {name} from Spotify"));
              }
 diff --git a/src/ui/widgets.rs b/src/ui/widgets.rs
-index f44bea1..1eb32dc 100644
+index f44bea1..d378033 100644
 --- a/src/ui/widgets.rs
 +++ b/src/ui/widgets.rs
 @@ -88,6 +88,43 @@ pub fn text_at(ui: &Ui, pos: Pos2, text: &str, font: egui::FontId, color: Color3
@@ -23459,7 +23487,7 @@ index f44bea1..1eb32dc 100644
  /// Single-line text whose artist names are links: underlined on hover, and a click
  /// opens the artist's page. Names without a channel id stay plain text.
  #[allow(clippy::too_many_arguments)]
-@@ -189,18 +226,203 @@ pub fn heart(ui: &Ui, center: Pos2, size: f32, fill: f32, outline: Color32, fill
+@@ -189,18 +226,204 @@ pub fn heart(ui: &Ui, center: Pos2, size: f32, fill: f32, outline: Color32, fill
      }
  }
  
@@ -23526,14 +23554,15 @@ index f44bea1..1eb32dc 100644
 +}
 +
 +/// A window's fill as liquid glass: with Specular 26 or 27 the grey a "Jump back in" card
-+/// shows over black (its 7 % tint), nearly solid so the page behind does not muddle the text.
++/// shows over black (its 7 % tint), solid, so neither the page behind nor the window's own
++/// shadow streaks through it.
 +/// Default and No outline keep `c` as it is.
 +pub fn glass_fill(c: Color32) -> Color32 {
 +    if !specular_on() {
 +        return c;
 +    }
 +    let grey = if theme::light() { 237 } else { 18 };
-+    Color32::from_rgba_unmultiplied(grey, grey, grey, 240)
++    Color32::from_gray(grey)
 +}
 +
 +/// How dark the page gets behind a window: the same light dimming for every one.
@@ -23668,7 +23697,7 @@ index f44bea1..1eb32dc 100644
      resp
  }
  
-@@ -227,6 +449,7 @@ enum Mark {
+@@ -227,6 +450,7 @@ enum Mark {
  }
  
  fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height: f32) -> Response {
@@ -23676,7 +23705,7 @@ index f44bea1..1eb32dc 100644
      let s = height / 38.0;
      // Laid out once; the colour is given when it's painted.
      let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(14.0 * s), Color32::PLACEHOLDER);
-@@ -239,8 +462,14 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -239,8 +463,14 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
      } else {
          (theme::glass(0.10 + 0.08 * h), theme::text())
      };
@@ -23693,7 +23722,7 @@ index f44bea1..1eb32dc 100644
      let mut x = r.left() + 18.0 * s;
      if let Some(mark) = mark {
          // Sized by ink, not by box: Apple's triangle fills more of its square than the
-@@ -257,6 +486,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -257,6 +487,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
  
  /// Selectable chip (home moods, library tabs).
  pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
@@ -23701,7 +23730,7 @@ index f44bea1..1eb32dc 100644
      let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(13.5), Color32::PLACEHOLDER);
      let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + 28.0, 34.0), Sense::click());
      let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
-@@ -274,7 +504,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
+@@ -274,7 +505,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
      };
      let off_fill = if style == ChipStyle::Outline { theme::glass(0.04 * h) } else { theme::glass(0.09 + 0.06 * h) };
      let fill = theme::lerp_color(off_fill, on_fill, s);
@@ -23714,7 +23743,7 @@ index f44bea1..1eb32dc 100644
      if style == ChipStyle::Outline {
          ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::glass(0.3 * (1.0 - s))), egui::StrokeKind::Inside);
      }
-@@ -371,6 +605,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
+@@ -371,6 +606,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
      paint_remote(ui, &url, rect, radius, uv, Color32::WHITE);
  }
  
@@ -23754,7 +23783,7 @@ index f44bea1..1eb32dc 100644
  /// Paint the cover cropped to fill `rect` (any aspect), tinted, for full-bleed backdrops.
  pub fn paint_cover_fill(ui: &Ui, rect: Rect, thumbs: &[Thumb], tint: Color32) {
      let ppp = ui.ctx().pixels_per_point();
-@@ -604,6 +871,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
+@@ -604,6 +872,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
  /// [`card`] at a shape other than the square sleeve. Motion only plays on a square
  /// tile: a sleeve is cut from square art.
  pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool, acts: &mut Vec<Action>, sprite: Option<&MotionSprite>) {
@@ -23774,7 +23803,7 @@ index f44bea1..1eb32dc 100644
      let art_h = width * shape.aspect();
      let (rect, resp) = ui.allocate_exact_size(vec2(width, shape.height(width)), Sense::click());
      if !ui.is_rect_visible(rect) {
-@@ -614,7 +894,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -614,7 +895,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      // card must stay "hovered" while the pointer is on it or the button would vanish.
      // Its own menu holding the tile open, the way the site keeps the mark lit while its
      // menu is up.
@@ -23783,7 +23812,7 @@ index f44bea1..1eb32dc 100644
      let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.contains_pointer() || menu_up, 0.22);
      let img = Rect::from_min_size(rect.min, vec2(width, art_h));
      let radius = if c.round {
-@@ -623,9 +903,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -623,9 +904,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          theme::card_radius().min(art_h / 2.0).min(width / 2.0)
      };
      if shape == Shape::Square {
@@ -23795,7 +23824,7 @@ index f44bea1..1eb32dc 100644
      }
      // The motion sleeve plays over the still, under the hover shade and play button.
      if let Some(s) = sprite {
-@@ -646,33 +926,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -646,33 +927,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      let rise = 6.0 * (1.0 - h);
      let poster = shape == Shape::Poster;
      let edge = inset + disc / 2.0;
@@ -23855,7 +23884,7 @@ index f44bea1..1eb32dc 100644
          }
      }
      let tcolor = theme::text();
-@@ -692,11 +988,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -692,11 +989,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          linked_text(ui, pos2(rect.left(), sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::text_dim(), width, acts);
      }
      // The site carries no options mark in the caption: the one over the artwork is the menu.
@@ -23872,7 +23901,7 @@ index f44bea1..1eb32dc 100644
  
      if play_hit {
          match &c.target {
-@@ -704,7 +1001,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -704,7 +1002,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
              Target::Song(t) => acts.push(Action::Radio(t.clone())),
              t => acts.push(Action::PlayCollection(t.clone(), false)),
          }
@@ -23881,7 +23910,7 @@ index f44bea1..1eb32dc 100644
          acts.push(Action::Open(c.target.clone()));
      }
  }
-@@ -724,6 +1021,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -724,6 +1022,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
              if menu_action(ui, None, "Open") {
                  acts.push(Action::Open(t.clone()));
              }
@@ -23908,7 +23937,7 @@ index f44bea1..1eb32dc 100644
              ui.separator();
              if menu_action(ui, None, "Copy link") {
                  acts.push(Action::Share(t.clone()));
-@@ -736,6 +1053,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -736,6 +1054,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
  pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Response {
      let response = named(ui.interact(rect, id, Sense::click()), label)
          .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -23920,7 +23949,7 @@ index f44bea1..1eb32dc 100644
      if response.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
          ui.painter().rect_filled(rect, 7.0, theme::glass(0.16));
      }
-@@ -745,10 +1067,23 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
+@@ -745,10 +1068,23 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
  }
  
  fn menu_row(ui: &mut Ui, label: &str, draw: impl FnOnce(&Ui, Pos2, Color32)) -> bool {
@@ -23945,7 +23974,7 @@ index f44bea1..1eb32dc 100644
      }
      let color = if response.hovered() { theme::text() } else { theme::text_dim() };
      draw(ui, pos2(rect.right() - 19.0, rect.center().y), color);
-@@ -857,14 +1192,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
+@@ -857,14 +1193,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
          (false, false) => (egui::RectAlign::TOP_START, above),
          (false, true) => (egui::RectAlign::TOP_END, above),
      };
@@ -23983,7 +24012,7 @@ index f44bea1..1eb32dc 100644
  pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<&(String, Option<String>)>, queue_move: Option<(usize, bool, bool)>, acts: &mut Vec<Action>) {
      ui.set_width(MENU_W);
      ui.add_space(3.0);
-@@ -1201,7 +1557,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
+@@ -1201,7 +1558,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
          (sub, _) => sub,
      };
      let title_y = if sub.is_some() { cy - 18.0 } else { cy - 9.0 };
