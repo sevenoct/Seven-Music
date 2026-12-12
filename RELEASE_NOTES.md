@@ -1,3 +1,16 @@
+## Bigger shortcuts card
+
+- The keyboard shortcuts card (? or /) is bigger and shows everything without scrolling. In a short window it spreads into three columns. The list in setup does the same.
+
+## Full top fade
+
+- Fixed: the fade behind the titles that stay at the top while scrolling now reaches the top and left edges of the window instead of being cut off.
+
+## Backup and restore
+
+- New in Settings > Backup & restore: save your settings, app playlists and profile photo to one file, and restore it later. Sign-ins and downloaded songs are not included.
+- Setup now asks "I'm new to Seven" or "I've used Seven before". New listeners see the keyboard shortcuts; returning ones can restore a backup, or choose Later.
+
 ## Visualizer off on a new install
 
 - A fresh install now starts with the Visualizer (the thin bars beside the player) off. Turn it on in Settings > Player appearance. Anyone who has already run Seven keeps what they chose.
