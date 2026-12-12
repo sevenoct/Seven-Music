@@ -1,3 +1,12 @@
+## Windows in the same glass as the buttons
+
+- With Specular 26 or 27, dialogs and cards take the grey of the "Jump back in" cards, nearly solid, without the light along their top edge.
+- The page behind every window is now dimmed by the same, lighter amount.
+
+## Shortcuts card
+
+- Fixed: the keyboard shortcuts card could be cut off partway down instead of using the height of the window.
+
 ## Bigger shortcuts card
 
 - The keyboard shortcuts card (? or /) is bigger and shows everything without scrolling. In a short window it spreads into three columns. The list in setup does the same.

@@ -11073,9 +11073,18 @@ index f869295..c18526c 100644
                          self.video_on = false;
                      } else {
 diff --git a/src/ui/dialogs.rs b/src/ui/dialogs.rs
-index 420d560..e63caed 100644
+index 420d560..d6de19a 100644
 --- a/src/ui/dialogs.rs
 +++ b/src/ui/dialogs.rs
+@@ -35,7 +35,7 @@ impl App {
+             Dialog::Collaborate { .. } => "Collaborate",
+         };
+         // The same modal card as "Delete playlist?" and the update dialog.
+-        let modal = egui::Modal::new(egui::Id::unique("playlist-dialog")).frame(notes::surface()).backdrop_color(theme::shade(0.55)).show(ctx, |ui| {
++        let modal = egui::Modal::new(egui::Id::unique("playlist-dialog")).frame(notes::surface()).backdrop_color(super::widgets::backdrop()).show(ctx, |ui| {
+             ui.set_width(440.0_f32.min(ctx.content_rect().width() - 48.0));
+             egui::Frame::new().inner_margin(egui::Margin { left: 26, right: 26, top: 24, bottom: 22 }).show(ui, |ui| {
+                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
 @@ -57,7 +57,7 @@ impl App {
                          pages::divider(ui);
                          ui.add_space(6.0);
@@ -11112,7 +11121,14 @@ index 420d560..e63caed 100644
                  ui.add(egui::Label::new(egui::RichText::new(text.as_str()).font(theme::regular(14.0)).color(theme::text())).wrap());
              });
              ui.add_space(12.0);
-@@ -317,7 +319,7 @@ fn confirm_delete(ctx: &egui::Context, title: &str, _accent: Color32) -> Option<
+@@ -311,13 +313,13 @@ fn dialog_row(ui: &mut Ui, thumbs: Option<&[crate::model::Thumb]>, glyph: Option
+ /// "Delete playlist?" as a modal card: Some(true) delete, Some(false) cancel, None still open.
+ fn confirm_delete(ctx: &egui::Context, title: &str, _accent: Color32) -> Option<bool> {
+     let mut answer = None;
+-    let modal = egui::Modal::new(egui::Id::unique("confirm-delete")).frame(notes::surface()).backdrop_color(theme::shade(0.55)).show(ctx, |ui| {
++    let modal = egui::Modal::new(egui::Id::unique("confirm-delete")).frame(notes::surface()).backdrop_color(super::widgets::backdrop()).show(ctx, |ui| {
+         ui.set_width(400.0_f32.min(ctx.content_rect().width() - 48.0));
+         egui::Frame::new().inner_margin(egui::Margin { left: 26, right: 26, top: 24, bottom: 22 }).show(ui, |ui| {
              ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
              ui.label(egui::RichText::new("Delete playlist?").font(theme::bold(22.0)).color(theme::text()));
              ui.add_space(10.0);
@@ -12451,29 +12467,24 @@ index 288ad8c..d5a4093 100644
  
 diff --git a/src/ui/hasan.rs b/src/ui/hasan.rs
 new file mode 100644
-index 0000000..d5b6165
+index 0000000..4747d50
 --- /dev/null
 +++ b/src/ui/hasan.rs
-@@ -0,0 +1,181 @@
-+//! The hidden card: seven quick taps on the mark at the bottom left open it. It is private,
-+//! so its words are written here as they are and stay out of the translation table.
+@@ -0,0 +1,176 @@
++//! The hidden card: seven quick taps on the mark at the bottom left open it. It is private, so
++//! its words stay out of the translation table and follow the app's language from here. The
++//! title and Hasan Mode's description are always as written.
 +
 +use std::sync::atomic::Ordering;
 +use std::time::{SystemTime, UNIX_EPOCH};
 +
-+use egui::{Color32, Margin, Rect, Stroke, Ui, pos2, vec2};
++use egui::{Color32, Margin, Stroke, Ui, vec2};
 +
 +use super::{App, theme, widgets};
 +
 +/// Since 10 October 2022, counted in western Indonesia time (UTC+7).
 +const SINCE: (i64, i64, i64) = (2022, 10, 10);
 +const WIB: i64 = 7 * 3600;
-+
-+const WORDS: [&str; 3] = [
-+    "Maudia Indah Yustika, dari sekian banyak lagu, kamu tetap favoritku.",
-+    "Untuk Maudia tersayang: aplikasi ini bisa di-restart, tapi sayangku ke kamu jalan terus.",
-+    "Sejak 10 Oktober 2022, dan hitungannya belum mau berhenti. Aku sayang kamu, Maudia.",
-+];
 +
 +/// Days from 1970-01-01 to a calendar date.
 +fn days(y: i64, m: i64, d: i64) -> i64 {
@@ -12517,26 +12528,6 @@ index 0000000..d5b6165
 +    });
 +}
 +
-+/// Paper falling for a few seconds after the card opens. Nothing is kept: each piece's place
-+/// follows from its number and the time.
-+fn confetti(ctx: &egui::Context, age: f32) {
-+    if !(0.0..3.0).contains(&age) {
-+        return;
-+    }
-+    let screen = ctx.content_rect();
-+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("hasan-confetti")));
-+    let colors = [Color32::from_rgb(255, 82, 82), Color32::from_rgb(255, 202, 40), Color32::from_rgb(64, 196, 255), Color32::from_rgb(105, 240, 174), Color32::from_rgb(224, 64, 251)];
-+    let fade = ((3.0 - age) / 0.6).min(1.0);
-+    for i in 0..90u32 {
-+        let r = |k: u32| (i.wrapping_mul(2_654_435_761).wrapping_add(k.wrapping_mul(40_503)) >> 16 & 1023) as f32 / 1023.0;
-+        let x = screen.left() + r(1) * screen.width() + (age * 3.0 + r(2) * 6.3).sin() * 18.0;
-+        let y = screen.top() - 20.0 - r(3) * 260.0 + age * (220.0 + 260.0 * r(4));
-+        let turn = (age * 9.0 + r(5) * 6.3).cos().abs();
-+        p.rect_filled(Rect::from_center_size(pos2(x, y), vec2(8.0, 3.0 + 9.0 * turn)), 1.0, theme::with_alpha(colors[i as usize % colors.len()], fade));
-+    }
-+    ctx.request_repaint();
-+}
-+
 +fn switch_row(ui: &mut Ui, title: &str, note: &str, on: &mut bool) {
 +    ui.horizontal(|ui| {
 +        ui.vertical(|ui| {
@@ -12546,41 +12537,50 @@ index 0000000..d5b6165
 +        });
 +        super::pages::toggle(ui, on, title);
 +    });
-+    ui.add_space(12.0);
++    ui.add_space(22.0);
 +}
 +
-+fn left(app: &App, ui: &mut Ui, opens: u32) {
-+    let note = |ui: &mut Ui, s: String, size: f32| ui.label(egui::RichText::new(s).font(theme::regular(size)).color(theme::text_dim()));
-+    ui.label(egui::RichText::new(WORDS[opens as usize % WORDS.len()]).font(theme::bold(15.0)).color(Color32::from_rgb(255, 143, 177)));
-+    ui.add_space(14.0);
-+    note(ui, "Sudah bersama selama".to_owned(), 12.0);
++fn left(app: &App, ui: &mut Ui) {
++    let id = app.language == 1;
++    let pick = |en: &'static str, indo: &'static str| if id { indo } else { en };
++    let note = |ui: &mut Ui, s: String, size: f32| {
++        ui.label(egui::RichText::new(s).font(theme::regular(size)).color(theme::text_dim()));
++    };
++    let words = pick("Maudia Indah Yustika, of all the songs there are, you're still my favorite.", "Maudia Indah Yustika, dari sekian banyak lagu, kamu tetap favoritku.");
++    ui.label(egui::RichText::new(words).font(theme::bold(17.0)).color(Color32::from_rgb(255, 143, 177)));
++    ui.add_space(26.0);
++    note(ui, pick("Together for", "Sudah bersama selama").to_owned(), 13.0);
++    ui.add_space(6.0);
 +    let unix = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
 +    let t = elapsed(unix + WIB);
-+    for (from, names) in [(0, ["tahun", "bulan", "hari"]), (3, ["jam", "menit", "detik"])] {
-+        let line = (0..3).map(|i| format!("{} {}", t[from + i], names[i])).collect::<Vec<_>>().join("  ");
-+        ui.label(egui::RichText::new(line).font(theme::bold(20.0)).color(theme::text()));
++    let names = if id { ["tahun", "bulan", "hari", "jam", "menit", "detik"] } else { ["year", "month", "day", "hour", "minute", "second"] };
++    for from in [0, 3] {
++        let line = (from..from + 3).map(|i| format!("{} {}{}", t[i], names[i], if !id && t[i] != 1 { "s" } else { "" })).collect::<Vec<_>>().join("   ");
++        ui.label(egui::RichText::new(line).font(theme::bold(21.0)).color(theme::text()));
 +    }
-+    ui.add_space(16.0);
++    ui.add_space(28.0);
 +    let size = ui.ctx().content_rect().size();
 +    let renderer = if app.wgpu_renderer { "Vulkan (wgpu)" } else { "OpenGL" };
-+    note(ui, format!("Seven v{} · {} {}", crate::update::current_version(), std::env::consts::OS, std::env::consts::ARCH), 12.0);
-+    note(ui, format!("Renderer: {renderer}"), 12.0);
-+    note(ui, format!("Jendela {:.0} x {:.0} · skala {:.0}%", size.x, size.y, ui.ctx().pixels_per_point() * 100.0), 12.0);
++    note(ui, format!("Seven v{} · {} {}", crate::update::current_version(), std::env::consts::OS, std::env::consts::ARCH), 12.5);
++    note(ui, format!("Renderer: {renderer}"), 12.5);
++    note(ui, format!("{} {:.0} x {:.0} · {} {:.0}%", pick("Window", "Jendela"), size.x, size.y, pick("scale", "skala"), ui.ctx().pixels_per_point() * 100.0), 12.5);
 +}
 +
 +fn right(app: &mut App, ui: &mut Ui) {
++    let id = app.language == 1;
++    let pick = |en: &'static str, indo: &'static str| if id { indo } else { en };
 +    switch_row(ui, "Hasan Mode", "Seperti sebelum anti-kedip: lebih enteng, tapi bisa berkedip saat maximize.", &mut app.hasan_mode);
 +    if app.hasan_mode != crate::ui::titlebar::HASAN_MODE.load(Ordering::Relaxed) {
-+        ui.label(egui::RichText::new("Berlaku setelah Restart Seven.").font(theme::bold(12.0)).color(Color32::from_rgb(255, 202, 40)));
-+        ui.add_space(8.0);
++        ui.label(egui::RichText::new(pick("Applies after you restart Seven.", "Berlaku setelah Restart Seven.")).font(theme::bold(12.0)).color(Color32::from_rgb(255, 202, 40)));
++        ui.add_space(14.0);
 +    }
-+    switch_row(ui, "Penghitung FPS", "Angka kecil di kiri atas.", &mut app.fps_counter);
-+    ui.spacing_mut().item_spacing.y = 8.0;
-+    if widgets::pill(ui, "Ulangi onboarding", None, false).clicked() {
++    switch_row(ui, pick("FPS counter", "Penghitung FPS"), pick("A small number at the top left.", "Angka kecil di kiri atas."), &mut app.fps_counter);
++    ui.spacing_mut().item_spacing.y = 12.0;
++    if widgets::pill(ui, pick("Replay setup", "Ulangi onboarding"), None, false).clicked() {
 +        app.onboard = Some(Default::default());
-+        app.egg = None;
++        app.egg = false;
 +    }
-+    if widgets::pill(ui, "Buka folder data", None, false).clicked() {
++    if widgets::pill(ui, pick("Open data folder", "Buka folder data"), None, false).clicked() {
 +        let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
 +        let _ = std::process::Command::new(program).arg(app.backend.data_dir()).spawn();
 +    }
@@ -12593,35 +12593,46 @@ index 0000000..d5b6165
 +    if app.fps_counter {
 +        fps(ctx);
 +    }
-+    let Some(since) = app.egg else { return };
++    if !app.egg {
++        return;
++    }
 +    let glass = egui::Frame::new()
-+        .fill(widgets::glass_fill(Color32::from_rgba_unmultiplied(0x13, 0x13, 0x13, 244)))
++        .fill(widgets::glass_fill(Color32::from_rgba_unmultiplied(0x13, 0x13, 0x13, 250)))
 +        .stroke(if widgets::specular_on() { Stroke::NONE } else { Stroke::new(1.5, Color32::from_white_alpha(16)) })
-+        .corner_radius(24)
-+        .inner_margin(Margin::same(28));
++        .corner_radius(28)
++        .inner_margin(Margin::symmetric(48, 36));
 +    let screen = ctx.content_rect();
-+    let opens = app.egg_opens;
-+    let modal = egui::Modal::new(egui::Id::new("hasan-card")).frame(glass).backdrop_color(theme::shade(0.6)).show(ctx, |ui| {
-+        ui.set_width(680.0_f32.min(screen.width() - 90.0));
-+        egui::ScrollArea::vertical().max_height((screen.height() - 110.0).max(200.0)).auto_shrink([false, true]).show(ui, |ui| {
++    // Only its own button closes it: a click beside the card, or Esc, is ignored.
++    let modal = egui::Modal::new(egui::Id::new("hasan-card")).frame(glass).backdrop_color(super::widgets::backdrop()).show(ctx, |ui| {
++        ui.set_width(820.0_f32.min(screen.width() - 140.0));
++        let max_h = (screen.height() - 120.0).max(200.0);
++        // Without the minimum, a new window of egui's holds the list to 400 points.
++        egui::ScrollArea::vertical().max_height(max_h).min_scrolled_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
 +            ui.vertical_centered(|ui| {
-+                ui.label(egui::RichText::new("HASAN GANTENG").font(theme::bold(44.0)).color(theme::text()));
-+                ui.label(egui::RichText::new("Kedip dikit nggak apa-apa, yang penting lancar.").font(theme::regular(13.0)).color(theme::text_dim()));
++                ui.label(egui::RichText::new("HASAN GANTENG").font(theme::bold(48.0)).color(theme::text()));
++                ui.add_space(6.0);
++                let line = if app.language == 1 { "Kedip dikit nggak apa-apa, yang penting lancar." } else { "A little flicker is fine, as long as it runs smoothly." };
++                ui.label(egui::RichText::new(line).font(theme::regular(14.0)).color(theme::text_dim()));
 +            });
-+            ui.add_space(20.0);
++            ui.add_space(36.0);
++            ui.spacing_mut().item_spacing.x = 56.0;
 +            ui.columns(2, |cols| {
-+                left(app, &mut cols[0], opens);
-+                right(app, &mut cols[1]);
++                // Columns justify their text by default, which spreads the words apart.
++                let plain = egui::Layout::top_down(egui::Align::Min);
++                cols[0].with_layout(plain, |ui| left(app, ui));
++                cols[1].with_layout(plain, |ui| right(app, ui));
++            });
++            ui.add_space(24.0);
++            ui.vertical_centered(|ui| {
++                if widgets::pill(ui, if app.language == 1 { "Tutup" } else { "Close" }, Some(theme::icon::X), false).clicked() {
++                    app.egg = false;
++                }
 +            });
 +        });
 +    });
-+    super::widgets::window_rim(ctx, &modal.response, 24.0);
-+    confetti(ctx, (ctx.input(|i| i.time) - since) as f32);
++    super::widgets::window_rim(ctx, &modal.response, 28.0);
 +    // The countdown moves once a second.
 +    ctx.request_repaint_after(std::time::Duration::from_secs(1));
-+    if modal.should_close() {
-+        app.egg = None;
-+    }
 +}
 +
 +#[cfg(test)]
@@ -12638,7 +12649,7 @@ index 0000000..d5b6165
 +}
 diff --git a/src/ui/help.rs b/src/ui/help.rs
 new file mode 100644
-index 0000000..068b80c
+index 0000000..39054bf
 --- /dev/null
 +++ b/src/ui/help.rs
 @@ -0,0 +1,171 @@
@@ -12765,7 +12776,7 @@ index 0000000..068b80c
 +        .corner_radius(24)
 +        .shadow(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: theme::shade(0.55) });
 +    let screen = ctx.content_rect();
-+    let modal = egui::Modal::new(egui::Id::new("shortcut-help")).frame(glass).backdrop_color(theme::shade(0.5)).show(ctx, |ui| {
++    let modal = egui::Modal::new(egui::Id::new("shortcut-help")).frame(glass).backdrop_color(super::widgets::backdrop()).show(ctx, |ui| {
 +        // What is left for the list once the title and the card's margins have their share.
 +        let max_h = (screen.height() - 170.0).max(160.0);
 +        let want = if max_h < TWO_COLUMNS_H { 900.0_f32 } else { 720.0 };
@@ -12778,7 +12789,7 @@ index 0000000..068b80c
 +            ui.add_space(6.0);
 +            ui.label(egui::RichText::new(crate::i18n::t("Press ? (or just the / key) any time to open or close this; a click anywhere closes it too. Change a key in Settings › Keyboard shortcuts.")).font(theme::regular(13.0)).color(theme::text_dim()));
 +            ui.add_space(10.0);
-+            egui::ScrollArea::vertical().id_salt("shortcut-help-scroll").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
++            egui::ScrollArea::vertical().id_salt("shortcut-help-scroll").scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).max_height(max_h).min_scrolled_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
 +                columns(ui, &groups, w - 56.0, max_h);
 +            });
 +        });
@@ -13943,9 +13954,18 @@ index 2137a5f..d6d2ead 100644
      }
  }
 diff --git a/src/ui/lyrics_share.rs b/src/ui/lyrics_share.rs
-index a3a7519..a11289b 100644
+index a3a7519..480a592 100644
 --- a/src/ui/lyrics_share.rs
 +++ b/src/ui/lyrics_share.rs
+@@ -186,7 +186,7 @@ pub(super) fn show(ctx: &egui::Context, slot: &mut Option<LyricsShare>) {
+     state.poll(ctx);
+     let mut close = false;
+     let modal = egui::Modal::new(egui::Id::unique("lyrics-share"))
+-        .frame(notes::surface()).backdrop_color(theme::shade(0.55)).show(ctx, |ui| {
++        .frame(notes::surface()).backdrop_color(super::widgets::backdrop()).show(ctx, |ui| {
+             ui.set_width((ctx.content_rect().width() - 48.0).clamp(160.0, 540.0));
+             egui::Frame::new().inner_margin(egui::Margin { left: 24, right: 24, top: 20, bottom: 20 }).show(ui, |ui| {
+                 ui.label(egui::RichText::new(if state.image.is_some() { "Lyrics card" } else { "Share lyrics" }).font(theme::bold(22.0)).color(theme::text()));
 @@ -205,7 +205,7 @@ pub(super) fn show(ctx: &egui::Context, slot: &mut Option<LyricsShare>) {
                      ui.label(egui::RichText::new("Select the lines to include. Tap a selected line again to remove it.").color(theme::text_dim()));
                      ui.add_space(8.0);
@@ -14196,7 +14216,7 @@ index 249fb6f..41dcc26 100644
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9..5daa87f 100644
+index 252e6b9..ae91562 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
 @@ -9,7 +9,17 @@ mod backdrop;
@@ -14282,7 +14302,7 @@ index 252e6b9..5daa87f 100644
  
      // visuals
      art_key: Option<String>,
-@@ -942,7 +972,115 @@ pub struct App {
+@@ -942,7 +972,114 @@ pub struct App {
      /// Light or dark pages (the ytm-rs theme's; see `light_pages`).
      appearance: theme::Appearance,
      anim_bg: bool,
@@ -14354,11 +14374,10 @@ index 252e6b9..5daa87f 100644
 +    sysvol_polled: f64,
 +    /// Writes the log file (Settings > Window > Diagnostics). Off by default.
 +    diag_log: bool,
-+    /// The hidden card's two switches, the card itself (when it opened) and how often it has.
++    /// The hidden card's two switches, the card itself itself.
 +    hasan_mode: bool,
 +    fps_counter: bool,
-+    egg: Option<f64>,
-+    egg_opens: u32,
++    egg: bool,
 +    /// Frame rate ceiling in frames a second; 0 = as fast as the screen refreshes.
 +    fps_cap: u32,
 +    /// When the last frame began (for the ceiling); not saved.
@@ -14399,7 +14418,7 @@ index 252e6b9..5daa87f 100644
      reactive_bg: bool,
      /// Power saver: the shader blurs behind pages and the player stand down for a flat
      /// ambient tint, which costs an integrated GPU almost nothing.
-@@ -1014,6 +1152,10 @@ pub struct App {
+@@ -1014,6 +1151,10 @@ pub struct App {
  
      // now playing
      np_open: bool,
@@ -14410,7 +14429,7 @@ index 252e6b9..5daa87f 100644
      np_tab: NpTab,
      queue_open: bool,
      /// The lyrics drawer beside the page: the words without leaving what you were
-@@ -1026,6 +1168,8 @@ pub struct App {
+@@ -1026,6 +1167,8 @@ pub struct App {
      /// The music-video player: the song's music video, full screen, with the words beside it.
      video_on: bool,
      video: Video,
@@ -14419,7 +14438,7 @@ index 252e6b9..5daa87f 100644
      /// Spotify's Canvas setting, and the clip it found for the song playing.
      show_canvas: bool,
      /// The two lines already sung stay above the one being sung (am-lyrics' own sheet).
-@@ -1068,9 +1212,18 @@ pub struct App {
+@@ -1068,9 +1211,18 @@ pub struct App {
      updater: Option<crate::update::Updater>,
      /// When the last automatic update check ran (app time, s).
      update_checked: Option<f64>,
@@ -14439,7 +14458,7 @@ index 252e6b9..5daa87f 100644
      /// Version whose "Updated to" card is showing, on the first launch after an update.
      whats_new: Option<String>,
      /// The user picked "Restart to update": install on exit, then relaunch.
-@@ -1113,6 +1266,9 @@ pub struct App {
+@@ -1113,6 +1265,9 @@ pub struct App {
      playlists_open: bool,
      /// The sidebar playlists' order (by id), and the ones hidden from it.
      playlist_order: Vec<String>,
@@ -14449,7 +14468,7 @@ index 252e6b9..5daa87f 100644
      hidden_playlists: HashSet<String>,
      /// Artists starred from their page's hero.
      fav_artists: HashSet<String>,
-@@ -1120,6 +1276,8 @@ pub struct App {
+@@ -1120,6 +1275,8 @@ pub struct App {
      coll_search: Option<(String, String)>,
      /// What's typed in the box above Settings; the page keeps only what it matches.
      settings_search: String,
@@ -14458,7 +14477,7 @@ index 252e6b9..5daa87f 100644
      /// A Spotify `sp_dc` cookie typed in but not yet saved. Never written to storage, and
      /// cleared once it reaches the vault.
      sp_token: String,
-@@ -1181,7 +1339,7 @@ impl App {
+@@ -1181,7 +1338,7 @@ impl App {
      ) -> Self {
          let get = |k: &str| storage.and_then(|s| s.get_string(k));
          // Dev hook: YTM_FONT=<font name> tries a font without saving it.
@@ -14467,7 +14486,7 @@ index 252e6b9..5daa87f 100644
          let app_icon = crate::appicon::load(backend.data_dir());
          let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
          // Isolated dev profiles must not rewrite the user's Start menu shortcut.
-@@ -1189,6 +1347,7 @@ impl App {
+@@ -1189,6 +1346,7 @@ impl App {
              crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
          }
          crate::downloads::init(backend.data_dir(), &get("download_dir").unwrap_or_default());
@@ -14475,7 +14494,7 @@ index 252e6b9..5daa87f 100644
          crate::lastfm::init(backend.data_dir());
          let logged_in = backend.is_logged_in();
          // Before any request: a song started at launch (dev hooks) must see this setting.
-@@ -1235,6 +1394,7 @@ impl App {
+@@ -1235,6 +1393,7 @@ impl App {
              resume_counts: false,
              listened_at: 0,
              queue_checked: None,
@@ -14483,7 +14502,7 @@ index 252e6b9..5daa87f 100644
              was_focused: false,
              queue_source: None,
              play_pending: None,
-@@ -1322,10 +1482,12 @@ impl App {
+@@ -1322,10 +1481,12 @@ impl App {
              library_open: true,
              playlists_open: true,
              playlist_order: get("playlist_order").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
@@ -14496,7 +14515,7 @@ index 252e6b9..5daa87f 100644
              sp_token: String::new(),
              keys: keys::Map::default(),
              keys_edit: None,
-@@ -1334,8 +1496,12 @@ impl App {
+@@ -1334,8 +1495,12 @@ impl App {
              jam_device: String::new(),
              jam_open: false,
              update_checked: None,
@@ -14510,7 +14529,7 @@ index 252e6b9..5daa87f 100644
              // First launch of a newer version than last time: show what changed.
              // YTM_WHATS_NEW=1 shows the card for this version regardless.
              whats_new: {
-@@ -1356,6 +1522,7 @@ impl App {
+@@ -1356,6 +1521,7 @@ impl App {
              media_cover: Default::default(),
              radio_pending: false,
              seek_drag: None,
@@ -14518,7 +14537,7 @@ index 252e6b9..5daa87f 100644
              art_key: None,
              frost_art: None,
              page_art: None,
-@@ -1387,15 +1554,82 @@ impl App {
+@@ -1387,15 +1553,81 @@ impl App {
              disable_direct_stream,
              background_art: None,
              art_changed: -10.0,
@@ -14568,8 +14587,7 @@ index 252e6b9..5daa87f 100644
 +            diag_log: get("diag_log").is_some_and(|v| v == "1"),
 +            hasan_mode: get("hasan_mode").is_some_and(|v| v == "1"),
 +            fps_counter: get("fps_counter").is_some_and(|v| v == "1"),
-+            egg: None,
-+            egg_opens: 0,
++            egg: false,
 +            fps_cap: get("fps_cap").and_then(|v| v.parse().ok()).filter(|v| FPS_CAP_CHOICES.iter().any(|(s, _)| s == v)).unwrap_or(0),
 +            fps_frame_start: None,
 +            idle_open: get("idle_open").and_then(|v| v.parse().ok()).filter(|v| IDLE_OPEN_CHOICES.iter().any(|(s, _)| s == v)).unwrap_or(60),
@@ -14604,7 +14622,7 @@ index 252e6b9..5daa87f 100644
              animated_artwork: get("animated_artwork").is_some_and(|v| v == "1"),
              show_best_part: get("show_best_part").is_none_or(|v| v == "1"),
              show_volume: get("show_volume").is_none_or(|v| v == "1"),
-@@ -1431,6 +1665,8 @@ impl App {
+@@ -1431,6 +1663,8 @@ impl App {
              wheel_pending: egui::Vec2::ZERO,
              wheel_mods: egui::Modifiers::NONE,
              np_open: false,
@@ -14613,7 +14631,7 @@ index 252e6b9..5daa87f 100644
              np_tab: if get("np_art").is_some_and(|v| v == "1") { NpTab::Art } else { NpTab::Lyrics },
              queue_open: false,
              lyrics_open: false,
-@@ -1438,6 +1674,7 @@ impl App {
+@@ -1438,6 +1672,7 @@ impl App {
              fullscreen: false,
              video_on: false,
              video: Default::default(),
@@ -14621,7 +14639,7 @@ index 252e6b9..5daa87f 100644
              // Off unless asked for: a clip comes from Spotify, so the listener opts in.
              show_canvas: get("show_canvas").is_some_and(|v| v == "1"),
              show_past_lines: get("show_past_lines").is_none_or(|v| v == "1"),
-@@ -1600,6 +1837,213 @@ impl App {
+@@ -1600,6 +1835,213 @@ impl App {
          }
      }
  
@@ -14835,7 +14853,7 @@ index 252e6b9..5daa87f 100644
      fn nav_forward(&mut self) {
          if let Some(p) = self.forward.pop() {
              self.apple.clear();
-@@ -1702,6 +2146,19 @@ impl App {
+@@ -1702,6 +2144,19 @@ impl App {
          }
      }
  
@@ -14855,7 +14873,7 @@ index 252e6b9..5daa87f 100644
      /// Apple's shelves for one of its browse pages, asked once per visit: `path` is
      /// Apple's own (`gb/new`, `gb/search`), so each page keeps its storefront.
      fn ask_apple_feed(&mut self, path: &str) {
-@@ -1817,7 +2274,7 @@ impl App {
+@@ -1817,7 +2272,7 @@ impl App {
          // With the icon tint off, a preset that borrows the cover's colour keeps the app's
          // own red instead; a preset that names its own colour is untouched by the switch.
          let untinted = !self.icon_tint && self.look().accent == "cover";
@@ -14864,7 +14882,7 @@ index 252e6b9..5daa87f 100644
          if theme::light() {
              // A pale cover colour would barely show on light pages: deepen it.
              let luma = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-@@ -1828,8 +2285,8 @@ impl App {
+@@ -1828,8 +2283,8 @@ impl App {
          c
      }
  
@@ -14875,7 +14893,7 @@ index 252e6b9..5daa87f 100644
      fn light_pages(&self, ctx: &egui::Context) -> bool {
          self.look().id == crate::preset::DEFAULT_ID && self.appearance.is_light(ctx)
      }
-@@ -1911,6 +2368,13 @@ impl App {
+@@ -1911,6 +2366,13 @@ impl App {
      }
  
      pub(crate) fn run_logic(&mut self, ctx: &egui::Context, now: f64, has_window: bool) {
@@ -14889,7 +14907,7 @@ index 252e6b9..5daa87f 100644
          let links = crate::deeplink::take();
          let reveal = crate::deeplink::take_show() || !links.is_empty();
          self.tray_window(ctx, reveal);
-@@ -1929,6 +2393,17 @@ impl App {
+@@ -1929,6 +2391,17 @@ impl App {
              m.set_playing(playing);
          }
          self.request_lyric_extras();
@@ -14907,7 +14925,7 @@ index 252e6b9..5daa87f 100644
          // Upload: files from the picker, or dropped onto the window.
          let mut files = self.picked_uploads.lock().unwrap().take().unwrap_or_default();
          files.extend(ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
-@@ -1989,6 +2464,7 @@ impl App {
+@@ -1989,6 +2462,7 @@ impl App {
          }
          if has_window {
              fit_window_to_monitor(ctx);
@@ -14915,7 +14933,7 @@ index 252e6b9..5daa87f 100644
          }
          // Dev hook: YTM_MINI=<secs>[,<secs>…] switches between the mini player and the
          // full window at those times (YTM_MINI=1: the mini player after a second).
-@@ -2015,6 +2491,7 @@ impl App {
+@@ -2015,6 +2489,7 @@ impl App {
          self.sync_lastfm();
          self.sync_server_queue(ctx, now);
          self.tick_updates(ctx, now);
@@ -14923,7 +14941,7 @@ index 252e6b9..5daa87f 100644
          let np = widgets::NowPlaying {
              song: self.current_id().map(str::to_owned),
              source: self.queue_source.clone(),
-@@ -2040,20 +2517,43 @@ impl App {
+@@ -2040,20 +2515,43 @@ impl App {
                  ctx.request_repaint_after(Duration::from_millis(250));
              }
          } else if self.np_open && playing && !self.mini.busy() {
@@ -14970,7 +14988,7 @@ index 252e6b9..5daa87f 100644
          self.run_logic(ctx, ctx.input(|i| i.time), true);
      }
  
-@@ -2066,6 +2566,10 @@ impl eframe::App for App {
+@@ -2066,6 +2564,10 @@ impl eframe::App for App {
          let now = ctx.input(|i| i.time);
          let screen = ctx.content_rect();
  
@@ -14981,7 +14999,7 @@ index 252e6b9..5daa87f 100644
          self.sync_look();
          let look = self.look();
          // Now playing is dark; once it's most of the way up, so is the player bar under it.
-@@ -2096,7 +2600,9 @@ impl eframe::App for App {
+@@ -2096,7 +2598,9 @@ impl eframe::App for App {
          if dev_var("YTM_FULLSCREEN").and_then(|v| v.parse::<f64>().ok()).is_some_and(|t| now >= t) && !self.fullscreen {
              self.set_fullscreen(&ctx, true);
          }
@@ -14992,7 +15010,7 @@ index 252e6b9..5daa87f 100644
          theme::set_mode(&ctx, light);
          if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
              self.apply_chrome(&ctx);
-@@ -2106,7 +2612,6 @@ impl eframe::App for App {
+@@ -2106,7 +2610,6 @@ impl eframe::App for App {
          // The full-screen player always keeps the sung lines: its sheet is the whole
          // picture, and the setting only trims the panels.
          ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lyrics-past"), self.show_past_lines || self.fullscreen));
@@ -15000,7 +15018,7 @@ index 252e6b9..5daa87f 100644
          // Once now playing has slid all the way up it hides everything but the player
          // bar, so the pages and the full-screen background under it aren't drawn.
          let covered = !self.fullscreen && np >= 1.0;
-@@ -2140,32 +2645,16 @@ impl eframe::App for App {
+@@ -2140,32 +2643,16 @@ impl eframe::App for App {
                  .exact_size(self.bar_height())
                  .frame(egui::Frame::new())
                  .show_separator_line(false)
@@ -15041,7 +15059,7 @@ index 252e6b9..5daa87f 100644
              let section = ui.available_rect_before_wrap();
              let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
              if q > 0.01 {
-@@ -2173,7 +2662,7 @@ impl eframe::App for App {
+@@ -2173,7 +2660,7 @@ impl eframe::App for App {
                      .exact_size(380.0 * q)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -15050,7 +15068,7 @@ index 252e6b9..5daa87f 100644
              }
              // The words of the song being played, beside the page: opening the lyrics
              // leaves what you were looking at where it was.
-@@ -2183,16 +2672,18 @@ impl eframe::App for App {
+@@ -2183,16 +2670,18 @@ impl eframe::App for App {
                      .exact_size(380.0 * l)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -15072,7 +15090,7 @@ index 252e6b9..5daa87f 100644
                      bottom: 0,
                  }))
                  .show(ui, |ui| {
-@@ -2208,9 +2699,17 @@ impl eframe::App for App {
+@@ -2208,9 +2697,17 @@ impl eframe::App for App {
                  .order(egui::Order::Middle)
                  .show(&ctx, |ui| {
                      ui.scope_builder(egui::UiBuilder::new().max_rect(strip).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
@@ -15090,7 +15108,7 @@ index 252e6b9..5daa87f 100644
          }
          if np > 0.001 {
              let pages = theme::set_mode(&ctx, false);
-@@ -2221,17 +2720,36 @@ impl eframe::App for App {
+@@ -2221,17 +2718,36 @@ impl eframe::App for App {
          lyrics_share::show(&ctx, &mut self.lyrics_share);
          notes::card(self, &ctx);
          notes::dialog(self, &ctx);
@@ -15128,7 +15146,7 @@ index 252e6b9..5daa87f 100644
  
          if dev_var("YTM_THEME_TOUR").is_some() {
              self.theme_tour(&ctx, now);
-@@ -2374,6 +2892,7 @@ impl eframe::App for App {
+@@ -2374,6 +2890,7 @@ impl eframe::App for App {
              }
          }
          storage.set_string("playlist_order", self.playlist_order.join("\n"));
@@ -15136,7 +15154,7 @@ index 252e6b9..5daa87f 100644
          storage.set_string("hidden_playlists", self.hidden_playlists.iter().cloned().collect::<Vec<_>>().join("\n"));
          storage.set_string("fav_artists", self.fav_artists.iter().cloned().collect::<Vec<_>>().join("\n"));
          // Pretend versions (dev hook) mustn't decide the real "what's new".
-@@ -2392,7 +2911,39 @@ impl eframe::App for App {
+@@ -2392,7 +2909,39 @@ impl eframe::App for App {
              storage.set_string("font", theme::font_choice());
          }
          storage.set_string("anim_bg", b(self.anim_bg));
@@ -15177,7 +15195,7 @@ index 252e6b9..5daa87f 100644
          storage.set_string("reactive_bg", b(self.reactive_bg));
          storage.set_string("disable_blur", b(self.disable_blur));
          storage.set_string("animated_artwork", b(self.animated_artwork));
-@@ -2491,11 +3042,8 @@ fn relaunch() {
+@@ -2491,11 +3040,8 @@ fn relaunch() {
      log::info!("restarting");
      #[cfg(windows)]
      {
@@ -15191,7 +15209,7 @@ index 252e6b9..5daa87f 100644
      }
      #[cfg(target_os = "linux")]
      {
-@@ -2543,6 +3091,112 @@ struct PlayingAs {
+@@ -2543,6 +3089,112 @@ struct PlayingAs {
  }
  
  
@@ -15304,7 +15322,7 @@ index 252e6b9..5daa87f 100644
  /// A restored window size can exceed the monitor (e.g. saved after maximizing),
  /// leaving the player bar partly off-screen. Once at startup, maximize instead.
  fn fit_window_to_monitor(ctx: &egui::Context) {
-@@ -2639,7 +3293,7 @@ pub use crate::model::shuffle;
+@@ -2639,7 +3291,7 @@ pub use crate::model::shuffle;
  /// can't change while running, and the check touches the disk, so it runs once.
  fn updatable() -> bool {
      static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -15314,7 +15332,7 @@ index 252e6b9..5daa87f 100644
  
  pub fn fmt_time(secs: u32) -> String {
 diff --git a/src/ui/notes.rs b/src/ui/notes.rs
-index f0c14b8..64a869b 100644
+index f0c14b8..d0e4c5d 100644
 --- a/src/ui/notes.rs
 +++ b/src/ui/notes.rs
 @@ -3,7 +3,7 @@
@@ -15350,7 +15368,7 @@ index f0c14b8..64a869b 100644
  }
  
  /// What the notes dialog shows: a downloaded update (with Restart), or a version's notes.
-@@ -180,10 +183,55 @@ pub struct NotesDialog {
+@@ -180,12 +183,57 @@ pub struct NotesDialog {
      pub ready: bool,
  }
  
@@ -15405,8 +15423,11 @@ index f0c14b8..64a869b 100644
 +    let queued = app.restart_when_ready;
 +    let (mut close, mut update_now, mut minimize) = (false, false, false);
      let accent = app.accent_color();
-     let modal = egui::Modal::new(egui::Id::unique("release-notes")).frame(surface()).backdrop_color(theme::shade(0.55)).show(ctx, |ui| {
+-    let modal = egui::Modal::new(egui::Id::unique("release-notes")).frame(surface()).backdrop_color(theme::shade(0.55)).show(ctx, |ui| {
++    let modal = egui::Modal::new(egui::Id::unique("release-notes")).frame(surface()).backdrop_color(super::widgets::backdrop()).show(ctx, |ui| {
          let w = 540.0_f32.min(ctx.content_rect().width() - 48.0);
+         ui.set_width(w);
+         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 @@ -193,24 +241,38 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
              ui.horizontal(|ui| {
                  widgets::icon_at(ui, ui.cursor().min + vec2(8.0, 8.0), icon::SPARKLES, 15.0, accent);
@@ -15589,7 +15610,7 @@ index f0c14b8..64a869b 100644
 +    let running = crate::update::current_version();
 +    let accent = app.accent_color();
 +    let (mut close, mut retry) = (false, false);
-+    let modal = egui::Modal::new(egui::Id::new("version-history")).frame(surface()).backdrop_color(theme::shade(0.55)).show(ctx, |ui| {
++    let modal = egui::Modal::new(egui::Id::new("version-history")).frame(surface()).backdrop_color(super::widgets::backdrop()).show(ctx, |ui| {
 +        let w = 560.0_f32.min(ctx.content_rect().width() - 48.0);
 +        ui.set_width(w);
 +        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -17534,10 +17555,10 @@ index 0000000..dbf5f4e
 +}
 diff --git a/src/ui/onboarding.rs b/src/ui/onboarding.rs
 new file mode 100644
-index 0000000..d796bbe
+index 0000000..3592a62
 --- /dev/null
 +++ b/src/ui/onboarding.rs
-@@ -0,0 +1,546 @@
+@@ -0,0 +1,544 @@
 +//! The first launch, and only the first: a welcome, the terms of use, an offer to bring
 +//! playlists over from Spotify (with or without a YouTube Music account), the outline style,
 +//! and a name and photo.
@@ -17622,9 +17643,7 @@ index 0000000..d796bbe
 +        // soft shadow and thin outline.
 +        ui.painter().add(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: theme::shade(0.55) }.as_shape(card, 24.0));
 +        ui.painter().rect_filled(card, 24.0, widgets::glass_fill(Color32::from_gray(28)));
-+        if widgets::specular_on() {
-+            widgets::glass_sheen(ui.painter(), card, 24.0);
-+        } else {
++        if !widgets::specular_on() {
 +            ui.painter().rect_stroke(card, 24.0, egui::Stroke::new(1.0, Color32::from_gray(44)), egui::StrokeKind::Inside);
 +        }
 +        super::shell::specular_rim(ui.painter(), card, 24.0, super::shell::outline(), 1.0);
@@ -20220,7 +20239,7 @@ index 0ecb179..4c2a776 100644
          // it until the room agrees. Only hand seeks come through here — the sync's own
 diff --git a/src/ui/recap.rs b/src/ui/recap.rs
 new file mode 100644
-index 0000000..d0a7125
+index 0000000..dd5e346
 --- /dev/null
 +++ b/src/ui/recap.rs
 @@ -0,0 +1,233 @@
@@ -20350,7 +20369,7 @@ index 0000000..d0a7125
 +    let data = gather(&app.stats, week);
 +    let mut card = Rect::NOTHING;
 +    let (mut save, mut close) = (false, false);
-+    let modal = egui::Modal::new(egui::Id::unique("weekly-recap")).frame(egui::Frame::new()).backdrop_color(theme::shade(0.75)).show(ctx, |ui| {
++    let modal = egui::Modal::new(egui::Id::unique("weekly-recap")).frame(egui::Frame::new()).backdrop_color(super::widgets::backdrop()).show(ctx, |ui| {
 +        let screen = ctx.content_rect();
 +        ui.set_width(420.0_f32.min(screen.width() - 48.0));
 +        // Scrolls only in a window too short for the card.
@@ -21997,10 +22016,10 @@ index 0000000..c1373b3
 +}
 diff --git a/src/ui/tabbar.rs b/src/ui/tabbar.rs
 new file mode 100644
-index 0000000..d36a17c
+index 0000000..19c4eca
 --- /dev/null
 +++ b/src/ui/tabbar.rs
-@@ -0,0 +1,792 @@
+@@ -0,0 +1,791 @@
 +//! The floating tab bar, after Mochy Music's Android navigation bar.
 +//!
 +//! A stadium of dark frosted glass hung above the player. One glyph per tab, outline
@@ -22146,8 +22165,7 @@ index 0000000..d36a17c
 +            taps = if now - last < 0.5 { taps + 1 } else { 1 };
 +            if taps >= 7 {
 +                taps = 0;
-+                app.egg = Some(now);
-+                app.egg_opens = app.egg_opens.wrapping_add(1);
++                app.egg = true;
 +            }
 +            ui.data_mut(|d| d.insert_temp(taps_id, (taps, now)));
 +            app.settings_search.clear();
@@ -23394,7 +23412,7 @@ index 821455d..06177c3 100644
                  app.toast(format!("Finished copying {name} from Spotify"));
              }
 diff --git a/src/ui/widgets.rs b/src/ui/widgets.rs
-index f44bea1..1d12149 100644
+index f44bea1..1eb32dc 100644
 --- a/src/ui/widgets.rs
 +++ b/src/ui/widgets.rs
 @@ -88,6 +88,43 @@ pub fn text_at(ui: &Ui, pos: Pos2, text: &str, font: egui::FontId, color: Color3
@@ -23441,7 +23459,7 @@ index f44bea1..1d12149 100644
  /// Single-line text whose artist names are links: underlined on hover, and a click
  /// opens the artist's page. Names without a channel id stay plain text.
  #[allow(clippy::too_many_arguments)]
-@@ -189,18 +226,216 @@ pub fn heart(ui: &Ui, center: Pos2, size: f32, fill: f32, outline: Color32, fill
+@@ -189,18 +226,203 @@ pub fn heart(ui: &Ui, center: Pos2, size: f32, fill: f32, outline: Color32, fill
      }
  }
  
@@ -23505,35 +23523,22 @@ index f44bea1..1d12149 100644
 +pub fn window_rim(ctx: &egui::Context, resp: &Response, radius: f32) {
 +    let p = ctx.layer_painter(resp.layer_id);
 +    super::shell::specular_rim(&p, resp.rect, radius, super::shell::outline(), 1.0);
-+    if specular_on() {
-+        glass_sheen(&p, resp.rect, radius);
-+    }
 +}
 +
-+/// A window's fill as liquid glass: with Specular 26 or 27 the same colour, but see-through
-+/// enough for the dimmed page to show behind it. Default and No outline keep `c` as it is.
++/// A window's fill as liquid glass: with Specular 26 or 27 the grey a "Jump back in" card
++/// shows over black (its 7 % tint), nearly solid so the page behind does not muddle the text.
++/// Default and No outline keep `c` as it is.
 +pub fn glass_fill(c: Color32) -> Color32 {
 +    if !specular_on() {
 +        return c;
 +    }
-+    let [r, g, b, _] = c.to_srgba_unmultiplied();
-+    Color32::from_rgba_unmultiplied(r, g, b, 200)
++    let grey = if theme::light() { 237 } else { 18 };
++    Color32::from_rgba_unmultiplied(grey, grey, grey, 240)
 +}
 +
-+/// The light that lies along a glass window's top edge: a few faint capsules stacked from the
-+/// top, each shorter than the last, so the white fades out downward without a hard line.
-+pub fn glass_sheen(p: &egui::Painter, rect: Rect, radius: f32) {
-+    let inner = rect.shrink(1.5);
-+    if inner.width() < 40.0 || inner.height() < 40.0 {
-+        return;
-+    }
-+    let steps = 8;
-+    let reach = (inner.height() * 0.5).min(110.0);
-+    for k in 0..steps {
-+        let h = reach * (1.0 - k as f32 / steps as f32);
-+        let band = Rect::from_min_size(inner.min, vec2(inner.width(), h));
-+        p.rect_filled(band, (radius - 1.5).min(h / 2.0).max(0.0), theme::glass(0.009));
-+    }
++/// How dark the page gets behind a window: the same light dimming for every one.
++pub fn backdrop() -> Color32 {
++    theme::shade(0.35)
 +}
 +
 +/// The size a card is at while it pops open, from 0.86 up past 1 and back. For a card
@@ -23663,7 +23668,7 @@ index f44bea1..1d12149 100644
      resp
  }
  
-@@ -227,6 +462,7 @@ enum Mark {
+@@ -227,6 +449,7 @@ enum Mark {
  }
  
  fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height: f32) -> Response {
@@ -23671,7 +23676,7 @@ index f44bea1..1d12149 100644
      let s = height / 38.0;
      // Laid out once; the colour is given when it's painted.
      let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(14.0 * s), Color32::PLACEHOLDER);
-@@ -239,8 +475,14 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -239,8 +462,14 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
      } else {
          (theme::glass(0.10 + 0.08 * h), theme::text())
      };
@@ -23688,7 +23693,7 @@ index f44bea1..1d12149 100644
      let mut x = r.left() + 18.0 * s;
      if let Some(mark) = mark {
          // Sized by ink, not by box: Apple's triangle fills more of its square than the
-@@ -257,6 +499,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -257,6 +486,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
  
  /// Selectable chip (home moods, library tabs).
  pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
@@ -23696,7 +23701,7 @@ index f44bea1..1d12149 100644
      let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(13.5), Color32::PLACEHOLDER);
      let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + 28.0, 34.0), Sense::click());
      let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
-@@ -274,7 +517,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
+@@ -274,7 +504,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
      };
      let off_fill = if style == ChipStyle::Outline { theme::glass(0.04 * h) } else { theme::glass(0.09 + 0.06 * h) };
      let fill = theme::lerp_color(off_fill, on_fill, s);
@@ -23709,7 +23714,7 @@ index f44bea1..1d12149 100644
      if style == ChipStyle::Outline {
          ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::glass(0.3 * (1.0 - s))), egui::StrokeKind::Inside);
      }
-@@ -371,6 +618,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
+@@ -371,6 +605,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
      paint_remote(ui, &url, rect, radius, uv, Color32::WHITE);
  }
  
@@ -23749,7 +23754,7 @@ index f44bea1..1d12149 100644
  /// Paint the cover cropped to fill `rect` (any aspect), tinted, for full-bleed backdrops.
  pub fn paint_cover_fill(ui: &Ui, rect: Rect, thumbs: &[Thumb], tint: Color32) {
      let ppp = ui.ctx().pixels_per_point();
-@@ -604,6 +884,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
+@@ -604,6 +871,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
  /// [`card`] at a shape other than the square sleeve. Motion only plays on a square
  /// tile: a sleeve is cut from square art.
  pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool, acts: &mut Vec<Action>, sprite: Option<&MotionSprite>) {
@@ -23769,7 +23774,7 @@ index f44bea1..1d12149 100644
      let art_h = width * shape.aspect();
      let (rect, resp) = ui.allocate_exact_size(vec2(width, shape.height(width)), Sense::click());
      if !ui.is_rect_visible(rect) {
-@@ -614,7 +907,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -614,7 +894,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      // card must stay "hovered" while the pointer is on it or the button would vanish.
      // Its own menu holding the tile open, the way the site keeps the mark lit while its
      // menu is up.
@@ -23778,7 +23783,7 @@ index f44bea1..1d12149 100644
      let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.contains_pointer() || menu_up, 0.22);
      let img = Rect::from_min_size(rect.min, vec2(width, art_h));
      let radius = if c.round {
-@@ -623,9 +916,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -623,9 +903,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          theme::card_radius().min(art_h / 2.0).min(width / 2.0)
      };
      if shape == Shape::Square {
@@ -23790,7 +23795,7 @@ index f44bea1..1d12149 100644
      }
      // The motion sleeve plays over the still, under the hover shade and play button.
      if let Some(s) = sprite {
-@@ -646,33 +939,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -646,33 +926,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      let rise = 6.0 * (1.0 - h);
      let poster = shape == Shape::Poster;
      let edge = inset + disc / 2.0;
@@ -23850,7 +23855,7 @@ index f44bea1..1d12149 100644
          }
      }
      let tcolor = theme::text();
-@@ -692,11 +1001,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -692,11 +988,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          linked_text(ui, pos2(rect.left(), sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::text_dim(), width, acts);
      }
      // The site carries no options mark in the caption: the one over the artwork is the menu.
@@ -23867,7 +23872,7 @@ index f44bea1..1d12149 100644
  
      if play_hit {
          match &c.target {
-@@ -704,7 +1014,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -704,7 +1001,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
              Target::Song(t) => acts.push(Action::Radio(t.clone())),
              t => acts.push(Action::PlayCollection(t.clone(), false)),
          }
@@ -23876,7 +23881,7 @@ index f44bea1..1d12149 100644
          acts.push(Action::Open(c.target.clone()));
      }
  }
-@@ -724,6 +1034,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -724,6 +1021,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
              if menu_action(ui, None, "Open") {
                  acts.push(Action::Open(t.clone()));
              }
@@ -23903,7 +23908,7 @@ index f44bea1..1d12149 100644
              ui.separator();
              if menu_action(ui, None, "Copy link") {
                  acts.push(Action::Share(t.clone()));
-@@ -736,6 +1066,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -736,6 +1053,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
  pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Response {
      let response = named(ui.interact(rect, id, Sense::click()), label)
          .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -23915,7 +23920,7 @@ index f44bea1..1d12149 100644
      if response.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
          ui.painter().rect_filled(rect, 7.0, theme::glass(0.16));
      }
-@@ -745,10 +1080,23 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
+@@ -745,10 +1067,23 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
  }
  
  fn menu_row(ui: &mut Ui, label: &str, draw: impl FnOnce(&Ui, Pos2, Color32)) -> bool {
@@ -23940,7 +23945,7 @@ index f44bea1..1d12149 100644
      }
      let color = if response.hovered() { theme::text() } else { theme::text_dim() };
      draw(ui, pos2(rect.right() - 19.0, rect.center().y), color);
-@@ -857,14 +1205,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
+@@ -857,14 +1192,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
          (false, false) => (egui::RectAlign::TOP_START, above),
          (false, true) => (egui::RectAlign::TOP_END, above),
      };
@@ -23978,7 +23983,7 @@ index f44bea1..1d12149 100644
  pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<&(String, Option<String>)>, queue_move: Option<(usize, bool, bool)>, acts: &mut Vec<Action>) {
      ui.set_width(MENU_W);
      ui.add_space(3.0);
-@@ -1201,7 +1570,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
+@@ -1201,7 +1557,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
          (sub, _) => sub,
      };
      let title_y = if sub.is_some() { cy - 18.0 } else { cy - 9.0 };
