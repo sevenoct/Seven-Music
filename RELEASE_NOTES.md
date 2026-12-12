@@ -1,6 +1,14 @@
+## About Seven
+
+- Fixed the Instagram link to @mhdhasanr.
+
+## "Updated to" card outline
+
+- Fixed: the "Updated to" card in the corner now follows Settings > Appearance > Outline, like the buttons in it.
+
 ## Windows in the same glass as the buttons
 
-- With Specular 26 or 27, dialogs and cards take the grey of the "Jump back in" cards, solid, without the light along their top edge.
+- With Specular 26 or 27, dialogs and cards take the grey of the "Jump back in" cards, see-through like glass, without the light along their top edge.
 - The page behind every window is now dimmed by the same, lighter amount.
 
 ## Shortcuts card
