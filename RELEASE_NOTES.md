@@ -1,6 +1,6 @@
 ## Titles at the top, clearer windows
 
-- The dark fade at the top while scrolling is gone. The playlist title and "Home" now have a soft shadow of their own.
+- The fade at the top while scrolling is thinner and smoother.
 - Glass windows are much less see-through, so their text is easy to read.
 - Settings: Appearance is now second and Backup & restore third.
 
