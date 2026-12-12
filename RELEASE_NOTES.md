@@ -1,3 +1,9 @@
+## Titles at the top, clearer windows
+
+- The dark fade at the top while scrolling is gone. The playlist title and "Home" now have a soft shadow of their own.
+- Glass windows are much less see-through, so their text is easy to read.
+- Settings: Appearance is now second and Backup & restore third.
+
 ## About Seven
 
 - Fixed the Instagram link to @mhdhasanr.
@@ -18,10 +24,6 @@
 ## Bigger shortcuts card
 
 - The keyboard shortcuts card (? or /) is bigger and shows everything without scrolling. In a short window it spreads into three columns. The list in setup does the same.
-
-## Full top fade
-
-- Fixed: the fade behind the titles that stay at the top while scrolling now reaches the top and left edges of the window instead of being cut off.
 
 ## Backup and restore
 
