@@ -1,3 +1,8 @@
+## Titles at the top
+
+- Albums and playlists: the fade while scrolling is gone, and the name stays at the top in a glass pill, like a Settings group. Tap it to go back.
+- Home: the thicker fade is back, reaching the top and left edges of the window.
+
 ## Titles at the top, clearer windows
 
 - The fade at the top while scrolling is thinner and smoother.

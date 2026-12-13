@@ -11463,10 +11463,10 @@ index 0000000..65e02cc
 +}
 diff --git a/src/ui/fx.rs b/src/ui/fx.rs
 new file mode 100644
-index 0000000..5a32d48
+index 0000000..f1cfa27
 --- /dev/null
 +++ b/src/ui/fx.rs
-@@ -0,0 +1,670 @@
+@@ -0,0 +1,700 @@
 +//! Small effects borrowed from Mochy Music: the like burst, the press
 +//! bounce, the visualizer beside the player, the staggered entrance of cards and the
 +//! greeting on Home. Everything is drawn with the painter calls the rest of the app
@@ -12016,6 +12016,36 @@ index 0000000..5a32d48
 +
 +// ------------------------------------------------------------------ pinned heads
 +
++/// Home's thick fade: nearly solid from the window's top left corner, gone 84 points down.
++fn home_fade(ui: &Ui, inner: Rect, ground: Color32, strength: f32) {
++    if strength <= 0.01 {
++        return;
++    }
++    let screen = ui.ctx().content_rect();
++    // A layer painter: the page's own is clipped to the panel's margins, which cut the fade.
++    let painter = ui.ctx().layer_painter(ui.layer_id()).with_clip_rect(Rect::from_min_max(screen.min, pos2(inner.right(), screen.bottom())));
++    let solid = theme::with_alpha(ground, strength);
++    painter.rect_filled(Rect::from_min_max(screen.min, pos2(inner.right(), inner.top())), 0.0, solid);
++    let r = Rect::from_min_max(pos2(screen.left(), inner.top()), pos2(inner.right(), inner.top() + 84.0));
++    shell::vgradient(&painter, r, solid, Color32::TRANSPARENT);
++}
++
++/// The stuck name of an album or playlist: the same pill as a Settings group's, and like it,
++/// it goes back. A solid plate under the glass keeps the rows passing behind out of the words.
++fn title_pill(app: &mut App, ui: &mut Ui, inner: Rect, at: Pos2, title: &str, alpha: f32) {
++    let name = if title.chars().count() > 40 { format!("{}…", title.chars().take(39).collect::<String>().trim_end()) } else { title.to_owned() };
++    let area = Rect::from_min_max(at, pos2(inner.right() - 80.0, at.y + 48.0));
++    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::left_to_right(egui::Align::Center)));
++    child.multiply_opacity(alpha);
++    let below = child.painter().add(egui::Shape::Noop);
++    let resp = widgets::pill(&mut child, &name, Some(theme::icon::CHEVRON_LEFT), false);
++    let ground = if theme::light() { Color32::from_gray(237) } else { Color32::from_gray(18) };
++    child.painter().set(below, egui::Shape::rect_filled(resp.rect, resp.rect.height() / 2.0, ground));
++    if resp.clicked() {
++        app.nav_back();
++    }
++}
++
 +/// How much of the page's ground the top fade lays over the rows: thin, not a black bar.
 +const FADE: f32 = 0.82;
 +
@@ -12054,7 +12084,7 @@ index 0000000..5a32d48
 +/// What stays at the top of a page once it has scrolled: on Home the mark that opens the
 +/// page turns into the word "Home" and keeps its place; a playlist or album keeps its title.
 +/// Drawn over the page, with a soft fade under it so the rows slide away beneath.
-+pub fn pinned_head(app: &App, ui: &mut Ui, page: &Page, inner: Rect, scroll_y: f32) {
++pub fn pinned_head(app: &mut App, ui: &mut Ui, page: &Page, inner: Rect, scroll_y: f32) {
 +    let ctx = ui.ctx().clone();
 +    let ground = shell::page_ground(app);
 +    let left = inner.left() + 2.0;
@@ -12069,7 +12099,7 @@ index 0000000..5a32d48
 +            };
 +            let m = theme::ease_in_out((scroll_y / 90.0).clamp(0.0, 1.0));
 +            let k = theme::ease_out(((scroll_y - 20.0) / 60.0).clamp(0.0, 1.0));
-+            top_fade(ui, inner, ground, k, 76.0, true);
++            home_fade(ui, inner, ground, k * 0.96);
 +            // Where Home's hero said it would put the title this frame (nothing while it is loading).
 +            let greet = ctx.data(|d| d.get_temp::<(String, f32, f32, u64)>(Id::new("home-greet"))).filter(|g| g.3 == ctx.cumulative_pass_nr());
 +            let x = greet.as_ref().map_or(left + 2.0, |g| g.1);
@@ -12092,9 +12122,9 @@ index 0000000..5a32d48
 +                return;
 +            }
 +            let Some(title) = ctx.data(|d| d.get_temp::<String>(Id::new("fx-pin-title"))) else { return };
-+            top_fade(ui, inner, ground, k, 76.0, true);
++            // No fade here: the name rides in a pill, like a Settings group's.
 +            let rise = 8.0 * (1.0 - k);
-+            ui.painter().text(pos2(left, inner.top() + 28.0 + rise), egui::Align2::LEFT_CENTER, title, theme::bold(24.0), theme::with_alpha(theme::text(), k));
++            title_pill(app, ui, inner, pos2(left, inner.top() + 8.0 + rise), &title, k);
 +        }
 +        _ => {}
 +    }
