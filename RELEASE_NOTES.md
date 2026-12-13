@@ -1,3 +1,7 @@
+## Smoother tab pill
+
+- Fixed: the pill on the side rail could jump back toward the old tab before moving to the new one.
+
 ## Titles at the top
 
 - Albums and playlists: the fade while scrolling is gone, and the name stays at the top in a glass pill, like a Settings group. Tap it to go back.
