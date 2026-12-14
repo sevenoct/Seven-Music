@@ -14292,7 +14292,7 @@ index 249fb6f..41dcc26 100644
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9..ae91562 100644
+index 252e6b9..3156125 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
 @@ -9,7 +9,17 @@ mod backdrop;
@@ -15086,7 +15086,7 @@ index 252e6b9..ae91562 100644
          theme::set_mode(&ctx, light);
          if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
              self.apply_chrome(&ctx);
-@@ -2106,7 +2610,6 @@ impl eframe::App for App {
+@@ -2106,12 +2610,15 @@ impl eframe::App for App {
          // The full-screen player always keeps the sung lines: its sheet is the whole
          // picture, and the setting only trims the panels.
          ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lyrics-past"), self.show_past_lines || self.fullscreen));
@@ -15094,7 +15094,16 @@ index 252e6b9..ae91562 100644
          // Once now playing has slid all the way up it hides everything but the player
          // bar, so the pages and the full-screen background under it aren't drawn.
          let covered = !self.fullscreen && np >= 1.0;
-@@ -2140,32 +2643,16 @@ impl eframe::App for App {
+         let bar_strip = egui::Rect::from_min_max(egui::pos2(screen.left(), screen.bottom() - self.bar_height()), screen.max);
+         titlebar::set_fullscreen(&ctx, self.fullscreen);
++        // While the maximized player is up (or still sliding away) the window buttons keep
++        // its flat, fading look; everywhere else they are the glass pill.
++        let in_player = (self.np_open && self.current().is_some()) || np > 0.001;
++        titlebar::set_player(&ctx, in_player);
+         // The mini player, or nothing but the background while the window changes size.
+         let layout = self.mini.layout(&ctx);
+         // The strip's window is cut to the same corner as the artwork it frames; the
+@@ -2140,32 +2647,16 @@ impl eframe::App for App {
                  .exact_size(self.bar_height())
                  .frame(egui::Frame::new())
                  .show_separator_line(false)
@@ -15135,7 +15144,7 @@ index 252e6b9..ae91562 100644
              let section = ui.available_rect_before_wrap();
              let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
              if q > 0.01 {
-@@ -2173,7 +2660,7 @@ impl eframe::App for App {
+@@ -2173,7 +2664,7 @@ impl eframe::App for App {
                      .exact_size(380.0 * q)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -15144,7 +15153,7 @@ index 252e6b9..ae91562 100644
              }
              // The words of the song being played, beside the page: opening the lyrics
              // leaves what you were looking at where it was.
-@@ -2183,16 +2670,18 @@ impl eframe::App for App {
+@@ -2183,16 +2674,18 @@ impl eframe::App for App {
                      .exact_size(380.0 * l)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -15166,7 +15175,7 @@ index 252e6b9..ae91562 100644
                      bottom: 0,
                  }))
                  .show(ui, |ui| {
-@@ -2208,9 +2697,17 @@ impl eframe::App for App {
+@@ -2208,9 +2701,17 @@ impl eframe::App for App {
                  .order(egui::Order::Middle)
                  .show(&ctx, |ui| {
                      ui.scope_builder(egui::UiBuilder::new().max_rect(strip).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
@@ -15184,7 +15193,7 @@ index 252e6b9..ae91562 100644
          }
          if np > 0.001 {
              let pages = theme::set_mode(&ctx, false);
-@@ -2221,17 +2718,36 @@ impl eframe::App for App {
+@@ -2221,17 +2722,36 @@ impl eframe::App for App {
          lyrics_share::show(&ctx, &mut self.lyrics_share);
          notes::card(self, &ctx);
          notes::dialog(self, &ctx);
@@ -15203,7 +15212,7 @@ index 252e6b9..ae91562 100644
  
          // The player keeps the window buttons too: the top right stays the window's.
 -        titlebar::window_buttons(&ctx);
-+        titlebar::window_buttons(&ctx, if self.np_open { fx::calm(&ctx) } else { titlebar::proximity(&ctx) });
++        titlebar::window_buttons(&ctx, if in_player { fx::calm(&ctx) } else { 1.0 });
          titlebar::resize_edges(&ctx);
 +        // What the widgets (which don't see the app) need to know this frame.
 +        ctx.data_mut(|d| {
@@ -15222,7 +15231,7 @@ index 252e6b9..ae91562 100644
  
          if dev_var("YTM_THEME_TOUR").is_some() {
              self.theme_tour(&ctx, now);
-@@ -2374,6 +2890,7 @@ impl eframe::App for App {
+@@ -2374,6 +2894,7 @@ impl eframe::App for App {
              }
          }
          storage.set_string("playlist_order", self.playlist_order.join("\n"));
@@ -15230,7 +15239,7 @@ index 252e6b9..ae91562 100644
          storage.set_string("hidden_playlists", self.hidden_playlists.iter().cloned().collect::<Vec<_>>().join("\n"));
          storage.set_string("fav_artists", self.fav_artists.iter().cloned().collect::<Vec<_>>().join("\n"));
          // Pretend versions (dev hook) mustn't decide the real "what's new".
-@@ -2392,7 +2909,39 @@ impl eframe::App for App {
+@@ -2392,7 +2913,39 @@ impl eframe::App for App {
              storage.set_string("font", theme::font_choice());
          }
          storage.set_string("anim_bg", b(self.anim_bg));
@@ -15271,7 +15280,7 @@ index 252e6b9..ae91562 100644
          storage.set_string("reactive_bg", b(self.reactive_bg));
          storage.set_string("disable_blur", b(self.disable_blur));
          storage.set_string("animated_artwork", b(self.animated_artwork));
-@@ -2491,11 +3040,8 @@ fn relaunch() {
+@@ -2491,11 +3044,8 @@ fn relaunch() {
      log::info!("restarting");
      #[cfg(windows)]
      {
@@ -15285,7 +15294,7 @@ index 252e6b9..ae91562 100644
      }
      #[cfg(target_os = "linux")]
      {
-@@ -2543,6 +3089,112 @@ struct PlayingAs {
+@@ -2543,6 +3093,112 @@ struct PlayingAs {
  }
  
  
@@ -15398,7 +15407,7 @@ index 252e6b9..ae91562 100644
  /// A restored window size can exceed the monitor (e.g. saved after maximizing),
  /// leaving the player bar partly off-screen. Once at startup, maximize instead.
  fn fit_window_to_monitor(ctx: &egui::Context) {
-@@ -2639,7 +3291,7 @@ pub use crate::model::shuffle;
+@@ -2639,7 +3295,7 @@ pub use crate::model::shuffle;
  /// can't change while running, and the check touches the disk, so it runs once.
  fn updatable() -> bool {
      static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -22947,10 +22956,20 @@ index 0000000..0af8bdc
 +    }
 +}
 diff --git a/src/ui/titlebar.rs b/src/ui/titlebar.rs
-index c5555a8..f7c4d76 100644
+index c5555a8..dcf5f11 100644
 --- a/src/ui/titlebar.rs
 +++ b/src/ui/titlebar.rs
-@@ -16,6 +16,9 @@ const BUTTON_W: f32 = 46.0;
+@@ -12,10 +12,19 @@ use crate::theme;
+ pub const HEIGHT: f32 = 56.0;
+ /// The window buttons' width, as Windows draws them.
+ const BUTTON_W: f32 = 46.0;
++/// Outside the player the buttons stand together in a small glass pill: its size, the
++/// width each button takes in it, and its distance from the window's right edge. The
++/// size and the step are those of the reference, in screen pixels (see `pill_scale`).
++const PILL: egui::Vec2 = vec2(98.0, 34.0);
++const PILL_BUTTON_W: f32 = 31.0;
++const PILL_GAP: f32 = 12.0;
+ /// How far in from the window's edge resizing starts, and along a corner.
  const EDGE: f32 = 5.0;
  const CORNER: f32 = 14.0;
  
@@ -22960,32 +22979,82 @@ index c5555a8..f7c4d76 100644
  /// Whether the app draws the title bar itself: on Windows, unless `YTM_NATIVE_TITLEBAR`
  /// asks for the system's.
  pub fn custom() -> bool {
-@@ -112,11 +115,20 @@ pub fn drag_strip(ui: &Ui, rect: Rect, id: &str, avoid: &[Rect]) -> egui::Respon
+@@ -28,6 +37,22 @@ pub fn set_fullscreen(ctx: &egui::Context, on: bool) {
+     ctx.data_mut(|d| d.insert_temp(Id::unique("titlebar-fullscreen"), on));
+ }
+ 
++/// The pill keeps the reference's size on screen when Windows scales the app up, down to
++/// four fifths of its points: exact at 100% and 125%, still easy to hit above that.
++fn pill_scale(ctx: &egui::Context) -> f32 {
++    (1.0 / ctx.pixels_per_point()).clamp(0.8, 1.0)
++}
++
++/// Whether the maximized player is on screen, where the buttons keep their flat look.
++/// Said once a frame, before anything that lays out around them is drawn.
++pub fn set_player(ctx: &egui::Context, on: bool) {
++    ctx.data_mut(|d| d.insert_temp(Id::unique("titlebar-player"), on));
++}
++
++fn in_player(ctx: &egui::Context) -> bool {
++    ctx.data(|d| d.get_temp::<bool>(Id::unique("titlebar-player")).unwrap_or(false))
++}
++
+ /// Drawn now: not in full screen.
+ fn shown(ctx: &egui::Context) -> bool {
+     custom() && !ctx.data(|d| d.get_temp::<bool>(Id::unique("titlebar-fullscreen")).unwrap_or(false)) && !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
+@@ -41,7 +66,8 @@ fn maximized(ctx: &egui::Context) -> bool {
+ pub fn buttons_rect(ctx: &egui::Context) -> Option<Rect> {
+     shown(ctx).then(|| {
+         let screen = ctx.content_rect();
+-        Rect::from_min_size(pos2(screen.right() - 3.0 * BUTTON_W, screen.top()), vec2(3.0 * BUTTON_W, HEIGHT))
++        let w = if in_player(ctx) { 3.0 * BUTTON_W } else { PILL.x * pill_scale(ctx) + PILL_GAP };
++        Rect::from_min_size(pos2(screen.right() - w, screen.top()), vec2(w, HEIGHT))
+     })
+ }
+ 
+@@ -112,21 +138,43 @@ pub fn drag_strip(ui: &Ui, rect: Rect, id: &str, avoid: &[Rect]) -> egui::Respon
      resp
  }
  
 -/// Minimize, maximize or restore, and close, at the window's top right.
 -pub fn window_buttons(ctx: &egui::Context) {
-+/// Outside the player the window buttons stay out of sight: 0 from the moment the app
-+/// opens, 1 while the pointer is near them (or on them), easing in and out.
-+pub fn proximity(ctx: &egui::Context) -> f32 {
-+    let near = buttons_rect(ctx).is_some_and(|r| ctx.pointer_latest_pos().is_some_and(|p| r.expand2(vec2(48.0, 32.0)).contains(p)));
-+    ctx.animate_bool_with_time(Id::new("window-buttons-near"), near, 0.18)
-+}
-+
-+/// Minimize, maximize or restore, and close, at the window's top right. `fade` comes from
-+/// `proximity` outside the player and from its idle fade inside it.
++/// Minimize, maximize or restore, and close, at the window's top right. Outside the
++/// player they stand in a glass pill that is always there; in the maximized player they
++/// are flat, and `fade` (the player's idle fade) takes them away with its controls.
 +pub fn window_buttons(ctx: &egui::Context, fade: f32) {
      let Some(rect) = buttons_rect(ctx) else { return };
      let max = maximized(ctx);
++    let player = in_player(ctx);
++    let fade = if player { fade } else { 1.0 };
++    let k = pill_scale(ctx);
++    let pill = Rect::from_min_size(pos2(rect.left(), rect.center().y - PILL.y * k / 2.0), PILL * k);
      egui::Area::new(Id::unique("window-buttons")).order(egui::Order::Foreground).fixed_pos(rect.min).show(ctx, |ui| {
 +        ui.set_opacity(fade);
++        // The pill is dark glass with white marks on light pages too, as the rail is.
++        let pages = (!player).then(|| theme::set_mode(ctx, false));
++        if !player {
++            paint_pill(ui, pill);
++        }
          let kinds = [(Kind::Minimize, "Minimize"), (if max { Kind::Restore } else { Kind::Maximize }, if max { "Restore" } else { "Maximize" }), (Kind::Close, "Close")];
          for (i, (kind, name)) in kinds.into_iter().enumerate() {
-             let r = Rect::from_min_size(rect.min + vec2(i as f32 * BUTTON_W, 0.0), vec2(BUTTON_W, HEIGHT));
-@@ -126,7 +138,8 @@ pub fn window_buttons(ctx: &egui::Context) {
+-            let r = Rect::from_min_size(rect.min + vec2(i as f32 * BUTTON_W, 0.0), vec2(BUTTON_W, HEIGHT));
++            let r = if player {
++                Rect::from_min_size(rect.min + vec2(i as f32 * BUTTON_W, 0.0), vec2(BUTTON_W, HEIGHT))
++            } else {
++                let c = pos2(pill.center().x + (i as f32 - 1.0) * PILL_BUTTON_W * k, pill.center().y);
++                Rect::from_center_size(c, vec2(PILL_BUTTON_W, PILL.y) * k)
++            };
+             let resp = ui.interact(r, Id::unique(("window-button", i)), Sense::click());
+             let resp = super::widgets::named(resp, name);
+-            paint_button(ui, r, kind, &resp);
++            if player {
++                paint_button(ui, r, kind, &resp);
++            } else {
++                paint_pill_button(ui, r, kind, &resp);
++            }
              if resp.has_focus() {
-                 ui.painter().rect_stroke(r.shrink(3.0), 3.0, Stroke::new(1.5, theme::text()), egui::StrokeKind::Inside);
+-                ui.painter().rect_stroke(r.shrink(3.0), 3.0, Stroke::new(1.5, theme::text()), egui::StrokeKind::Inside);
++                ui.painter().rect_stroke(r.shrink(3.0), if player { 3.0 } else { 14.0 }, Stroke::new(1.5, theme::text()), egui::StrokeKind::Inside);
              }
 -            if resp.clicked() {
 +            // Faded out, a click isn't meant for them: the first movement brings them back.
@@ -22993,7 +23062,79 @@ index c5555a8..f7c4d76 100644
                  ctx.send_viewport_cmd(match kind {
                      Kind::Minimize => ViewportCommand::Minimized(true),
                      Kind::Maximize => ViewportCommand::Maximized(true),
-@@ -256,20 +269,75 @@ pub fn set_hwnd(hwnd: *mut std::ffi::c_void) {
+@@ -135,9 +183,71 @@ pub fn window_buttons(ctx: &egui::Context) {
+                 });
+             }
+         }
++        if let Some(pages) = pages {
++            theme::set_mode(ctx, pages);
++        }
+     });
+ }
+ 
++/// The pill under the buttons: near-black, a soft shadow, and the edge chosen in
++/// Settings > Appearance > Outline (Default is a hairline).
++fn paint_pill(ui: &Ui, pill: Rect) {
++    let radius = pill.height() / 2.0;
++    let p = ui.painter();
++    let shadow = egui::epaint::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(90) };
++    p.add(shadow.as_shape(pill, radius));
++    p.rect_filled(pill, radius, Color32::from_rgba_unmultiplied(18, 18, 19, 242));
++    match super::shell::outline() {
++        0 => {
++            p.rect_stroke(pill, radius, Stroke::new(1.0, Color32::from_white_alpha(22)), egui::StrokeKind::Inside);
++        }
++        style => super::shell::specular_rim(p, pill, radius, style, 1.0),
++    }
++}
++
++/// A button in the pill: a round wash under the pointer (red on Close) and its mark.
++fn paint_pill_button(ui: &Ui, r: Rect, kind: Kind, resp: &egui::Response) {
++    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.1);
++    let down = resp.is_pointer_button_down_on();
++    let k = pill_scale(ui.ctx());
++    if h > 0.0 {
++        let wash = if kind == Kind::Close {
++            let red = if down { Color32::from_rgb(0x94, 0x1F, 0x15) } else { Color32::from_rgb(0xC4, 0x2B, 0x1C) };
++            red.gamma_multiply(h)
++        } else {
++            Color32::from_white_alpha(((if down { 40.0 } else { 26.0 }) * h) as u8)
++        };
++        ui.painter().circle_filled(r.center(), 13.0 * k, wash);
++    }
++    let fg = theme::lerp_color(Color32::from_gray(225), Color32::WHITE, h);
++    let px = 1.0 / ui.ctx().pixels_per_point();
++    let snap = |p: Pos2| pos2((p.x / px).round() * px + px / 2.0, (p.y / px).round() * px + px / 2.0);
++    let c = snap(r.center());
++    let s = Stroke::new(1.3 * k, fg);
++    let p = ui.painter();
++    match kind {
++        Kind::Minimize => {
++            p.line_segment([c + vec2(-4.5, 0.0) * k, c + vec2(4.5, 0.0) * k], s);
++        }
++        Kind::Maximize => {
++            p.rect_stroke(Rect::from_center_size(c, vec2(9.0, 9.0) * k), 1.5, s, egui::StrokeKind::Middle);
++        }
++        Kind::Restore => {
++            let front = Rect::from_min_size(c + vec2(-4.5, -2.0) * k, vec2(6.5, 6.5) * k);
++            p.rect_stroke(front, 1.0, s, egui::StrokeKind::Middle);
++            // The window behind, up and to the right: only what shows past the front one.
++            p.add(egui::Shape::line(
++                vec![c + vec2(-2.0, -2.0) * k, c + vec2(-2.0, -4.5) * k, c + vec2(4.5, -4.5) * k, c + vec2(4.5, 2.0) * k, c + vec2(2.0, 2.0) * k],
++                s,
++            ));
++        }
++        Kind::Close => {
++            p.line_segment([c + vec2(-4.0, -4.0) * k, c + vec2(4.0, 4.0) * k], s);
++            p.line_segment([c + vec2(-4.0, 4.0) * k, c + vec2(4.0, -4.0) * k], s);
++        }
++    }
++}
++
+ #[derive(Clone, Copy, PartialEq)]
+ enum Kind {
+     Minimize,
+@@ -256,20 +366,75 @@ pub fn set_hwnd(hwnd: *mut std::ffi::c_void) {
      }
  }
  
@@ -23071,7 +23212,7 @@ index c5555a8..f7c4d76 100644
          let hwnd = HWND(hwnd);
          // SAFETY: the app's own window, on the thread that made it (still hidden: eframe
          // shows it after the first frame); the subclass lives as long as the window.
-@@ -294,6 +362,15 @@ mod frame {
+@@ -294,6 +459,15 @@ mod frame {
                  &corner as *const DWM_WINDOW_CORNER_PREFERENCE as *const _,
                  std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
              );
@@ -23087,7 +23228,7 @@ index c5555a8..f7c4d76 100644
              // Have Windows ask for the window's areas again.
              let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
          }
-@@ -310,12 +387,49 @@ mod frame {
+@@ -310,12 +484,49 @@ mod frame {
                  let _ = DefSubclassProc(hwnd, msg, wparam, lparam);
                  return LRESULT(0);
              }
