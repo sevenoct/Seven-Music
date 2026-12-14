@@ -1,3 +1,21 @@
+## Listen together from Account
+
+- Settings > Account now ends with "Wanna listen together with someone?", "Play the same music at the same moment." and a Listen Together button that opens the party page.
+
+## Title pill in the player bar's glass
+
+- The name that stays at the top of an album or playlist is now see-through like the player bar at the bottom, instead of a solid plate: the rows passing behind show through it a little.
+
+## Random plays
+
+- A new slide on Home's carousel: press **roll!!** and a reel of covers spins, slows down and stops on a song, which then starts playing with a ring around its cover.
+- The background takes the colours of the cover in the middle as the reel turns. Tap that cover to play or pause it.
+
+## New window buttons
+
+- Minimize, restore and close now sit together in a small glass pill at the top right, and stay on screen instead of fading until the pointer comes near.
+- The maximized player keeps its own buttons as before.
+
 ## Smoother tab pill
 
 - Fixed: the pill on the side rail could jump back toward the old tab before moving to the new one.
