@@ -1,10 +1,14 @@
+## Cleaner playlists and albums
+
+- Removed the title pill that stayed at the top while scrolling a playlist or album.
+
+## Dice on "roll!!"
+
+- The star on the "roll!!" button is now a die. It stands slightly tilted, and tumbles while the reel is spinning.
+
 ## Listen together from Account
 
 - Settings > Account now ends with "Wanna listen together with someone?", "Play the same music at the same moment." and a Listen Together button that opens the party page.
-
-## Title pill in the player bar's glass
-
-- The name that stays at the top of an album or playlist is now see-through like the player bar at the bottom, instead of a solid plate: the rows passing behind show through it a little.
 
 ## Random plays
 
