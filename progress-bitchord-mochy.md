@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58db)
+Terakhir diperbarui: 14 Des 2026 (sesi 58de)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1473,3 +1473,24 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] Teks hint diganti jadi "Still stuck on what to listen to? Try random play! Tap here to roll it, just like in the carousel." (Indonesia di `i18n.rs`: "Masih bingung mau dengerin lagu apa? Coba random play deh! Tap di sini buat roll, kayak di carousel.").
 - [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi dari `base-src.zip`, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek: klik hint, teks berganti judul-judul yang lewat sambil berbunyi tik, lonceng saat berhenti, lagu mulai main; klik lagi saat berputar tidak melakukan apa-apa; pindah ke Home saat reel hasil roll dari Search masih ditahan tidak membuat carousel aneh; pindah halaman di tengah putaran tidak memulai lagu belakangan (ditangani `load`).
+
+## Sesi 58dc (tombol dadu + reel mengambang di Search)
+- Permintaan user: di bawah kolom pencarian harus ada tombol dadu, dadu ikut berputar saat rolling seperti di carousel, dan animasi album rolling mengambang tanpa background.
+- [x] `gacha.rs::search_roll(app, ui)` (baru, dipanggil dari `pages.rs::search_head`; menggantikan hint yang bisa diklik dari sesi 58db): teks hint (tidak bisa diklik), lalu pil tombol 140x38 (`glass_plate`, dadu `gacha::die` yang berputar `now * 9` saat busy, tulisan "roll!!" / "rolling!!", dimmed saat berputar, sedikit lebih terang saat di-hover), di kanannya satu baris lagu yang lewat ("Judul - Artis", setelah mendarat "Now playing: ..."), lalu reel.
+- [x] Reel memakai `gacha::paint` yang sama dengan carousel (sampul turun melewati penunjuk, bayangan, cincin saat mendarat), digambar tanpa kartu/latar di atas halaman, lebar kartu 380 dan tinggi `FULL = 230`. Area dibuka/dilipat dengan `animate_bool_with_time` 0.3 dtk selama draw terlihat (`Reel::line` ada), dan di-clip ke bagian yang terbuka agar tidak menimpa chips di bawahnya.
+- [x] Jika lagu yang bisa diroll kurang dari `FEWEST`, seluruh blok (hint, tombol, reel) disembunyikan.
+- [x] Teks hint: "Still stuck on what to listen to? Try random play! You can roll it here too, just like in the carousel." (Indonesia di `i18n.rs`: "Masih bingung mau dengerin lagu apa? Coba random play deh! Di sini juga bisa di-roll, kayak di carousel."). `step()` (tik, lonceng, putar lagu) tetap dipakai bersama dengan Home.
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi dari `base-src.zip`, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek visual: posisi pil dan teks hint sejajar dengan chips, lebar teks lagu di samping tombol (terpotong "..." bila panjang), tinggi area reel 230 terasa pas atau terlalu besar, animasi buka/lipat tidak menggeser chips dengan loncat, dan reel tidak menimpa "Recently Searched".
+
+## Sesi 58dd (reel di Search hanya muncul saat rolling)
+- Permintaan user: animasi album rolling di Search muncul hanya ketika rolling.
+- [x] `gacha.rs::search_roll`: area reel dibuka dengan `animate_bool_with_time(..., reel.busy(), 0.3)` (dulu `reel.line(now).is_some()`, yang menahannya terbuka 6 dtk setelah lagu mulai). Reel kini terbuka hanya selama berputar (termasuk jeda `SETTLE` di sampul hasil), lalu melipat 0.3 dtk begitu lagu dimulai. Teks "Now playing: ..." di samping tombol tetap tampil `LINGER` (6 dtk).
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: cincin hasil tidak sempat terlihat karena reel melipat saat lagu mulai (wajar), dan lipatannya tidak loncat.
+
+## Sesi 58de (reel di Search kembali ke perilaku 58dc)
+- Permintaan user: pilih versi lama, reel tetap terbuka setelah mendarat.
+- [x] `gacha.rs::search_roll`: `animate_bool_with_time(..., reel.line(now).is_some(), 0.3)` lagi (bukan `reel.busy()` dari 58dd). Reel terbuka selama berputar dan `LINGER` (6 dtk) setelah lagu mulai, sehingga sampul hasil dan cincin sempat terlihat, lalu melipat 0.3 dtk. Komentar dan doc dikembalikan; `RELEASE_NOTES.md` tanpa frasa "only while it rolls".
+- [x] `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: tinggi area 230 yang nahan ~6 dtk setelah mendarat terasa wajar dan tidak mengganggu hasil pencarian di bawahnya. Jika terlalu lama, `LINGER` (6.0) bisa dikecilkan, atau reel dilepas lebih cepat dari teks.
