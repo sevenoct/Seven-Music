@@ -1,3 +1,14 @@
+## Rolling sounds
+
+- The random plays reel now ticks as the sleeves go by: quick at first, then slower and slower until it stops on a song.
+- A small two-note chime sounds when the song is drawn.
+- Both follow the volume slider and are left out while a lossless stream is going straight to the DAC (bit-perfect).
+
+## Search hint, no mic
+
+- The microphone icon in the search box is gone, since voice search never worked.
+- A short hint now sits under the search box: "Still stuck on what to listen to? Try random play! You can roll it right there too, just like in the carousel." It is in English and Indonesian.
+
 ## Cleaner playlists and albums
 
 - Removed the title pill that stayed at the top while scrolling a playlist or album.
