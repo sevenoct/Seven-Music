@@ -7,7 +7,7 @@
 ## Search hint, no mic
 
 - The microphone icon in the search box is gone, since voice search never worked.
-- A short hint now sits under the search box: "Still stuck on what to listen to? Try random play! You can roll it right there too, just like in the carousel." It is in English and Indonesian.
+- A short hint now sits under the search box: "Still stuck on what to listen to? Try random play! Tap here to roll it, just like in the carousel." It is in English and Indonesian. Tapping it rolls a random song right there: the songs flash by in the hint, it ticks and chimes like the carousel, and the drawn song plays.
 
 ## Cleaner playlists and albums
 

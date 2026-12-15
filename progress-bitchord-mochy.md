@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58cx)
+Terakhir diperbarui: 14 Des 2026 (sesi 58db)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1438,3 +1438,38 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Tidak ditambah fade di playlist/album. Kembali = chevron pojok kiri atas / Alt+Left / swipe.
 - [ ] Belum dikompil (sandbox sesi ini tanpa cargo).
 
+## Sesi 58cy (hapus ikon mic di search + teks hint random play)
+- Permintaan user: (1) di bawah kolom search tambah tulisan "masih bingung mau dengar lagu apa? cobain random play, di situ juga bisa random play seperti di carousel" (English + Indonesia, bahasa santai/slang); (2) logo mic di pojok kanan kolom search dihapus karena tidak berguna.
+- [x] `shell.rs::search_field`: blok ikon mic + tooltip "Voice search isn't available" dihapus; `inner` kolom teks kini selalu berhenti 40 px dari kanan (dulu 52 px saat kosong). Tombol X (clear) tidak berubah. `glyphs.rs`: konstanta `MIC` dihapus (tidak ada pemakai lain; file `mic.png` tetap ada di assets, tidak dipakai).
+- [x] `pages.rs::search_head`: di bawah `search_field` ada label 13 px warna `text_faint`, indent 18 px, lebar maks = lebar kolom - 36 (ikut wrap), lalu jarak 8 px ke chips Online / In Library. Teks Inggris: "Still stuck on what to listen to? Try random play! You can roll it right there too, just like in the carousel." Indonesia di `i18n.rs`: "Masih bingung mau dengerin lagu apa? Coba random play deh! Di situ juga bisa random play kayak di carousel."
+- Teksnya hanya teks biasa (tidak bisa diklik). Halaman Search tidak punya tombol random play; yang ada hanya "roll!!" di slide carousel Home. Jika user mau, "random play" bisa dijadikan link ke Home.
+- [x] `RELEASE_NOTES.md`: bagian "Search hint, no mic". `build.yml` tidak berubah.
+- `seven.patch` diregenerasi dari `base-src.zip` (`git diff --binary --no-renames`), `git apply --check` bersih, hasil identik dengan work tree.
+- [ ] Belum dikompil (sandbox sesi ini tanpa cargo/jaringan). Cek visual: jarak teks ke kolom search dan chips, wrap di jendela sempit, light mode.
+
+## Sesi 58cz (suara rolling di random plays)
+- Permintaan user: tambah suara saat rolling, seperti di video rekaman layar yang dikirim (`Screen_Recording_20261214_154416.mp4`).
+- Hasil analisis audio video (mono 48 kHz): tik pendek ~18 ms tiap sampul lewat (500 Hz + 2494 Hz, meluruh eksponensial, tau ~5.5 ms), jaraknya makin renggang sampai berhenti; ~1.5 dtk setelah tik terakhir ada lonceng dua nada (E6 1318.5 Hz lalu B6 1975.5 Hz, jarak 80 ms, tau 0.19 dan 0.25 dtk, dengan overtone ke-2 dan ke-3), ~0.6 dtk. Sintesisnya dicocokkan ke rekaman (rms tik 0.137 vs 0.15, kurva peluruhan lonceng nyaris sama).
+- [x] `src/sfx.rs` (baru, `mod sfx;` di `main.rs`): `Sfx::{Tick, Chime}` dibuat dari sinus saat pertama dipakai (`LazyLock`), tanpa file suara. Ada 2 unit test (tidak clip, lonceng meredup ke nol).
+- [x] `audio.rs`: `AudioCmd::Sfx(Sfx)`. Thread audio menambahkan sampelnya ke `output.mixer` dengan gain = slider volume x `SFX_GAIN` (0.5); dilewati saat volume 0, saat tidak ada device, dan saat bit-perfect aktif (tidak ada yang menarik mixer).
+- [x] `gacha.rs`: `Reel.ticks` + `tick_sounds()` mengirim tik tiap 1/3 sampul yang lewat (`TICKS = 3.0`, 48 tik per putaran), maks 2 per frame supaya frame yang tersendat tidak jadi rentetan. Karena gerak reel ease-out kubik, tik otomatis makin jarang seperti di video.
+- [x] `hero.rs`: panggil `tick_sounds` tiap frame, dan kirim `Sfx::Chime` saat `take_due` (sampul berhenti, lagu mulai).
+- [x] `RELEASE_NOTES.md`: bagian "Rolling sounds". `build.yml` tidak berubah. `seven.patch` diregenerasi dari `base-src.zip`, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil dan belum didengar (sandbox tanpa cargo dan jaringan). Cek: jalankan `cargo test sfx`, lalu dengar rolling di Home (tik rapat di awal, renggang di akhir, lonceng pas berhenti), pastikan volume slider berpengaruh, dan bunyi tetap normal saat musik lagi main. Kalau terlalu keras/pelan, ubah `SFX_GAIN` di `audio.rs`.
+- Catatan: tik dan lonceng berjalan lewat EQ dan limiter yang sama dengan musik (mixer yang sama).
+
+## Sesi 58da (teks hint di Search jadi bisa diklik)
+- Permintaan user: teks hint di bawah kolom search dibuat bisa diklik, menuju random play.
+- [x] `pages.rs::search_head`: label hint kini `Sense::click()` dengan kursor tangan; klik menaruh flag temp `home-hero-random` di data egui lalu `app.go(Page::Home)`. Seluruh kalimat yang bisa diklik (bukan hanya kata "random play"), karena kalimat Indonesia di `i18n.rs` urutan katanya beda dan tidak bisa dipotong per kata.
+- [x] `hero.rs::show`: flag dibaca dan dihapus tiap frame (sebelum cek `n == 0`, supaya tidak menempel). Jika slide `Go::Random` ada, carousel langsung dibuka di slide itu (`idx = prev = slide itu`, `since = now`, tanpa dissolve). Jika slide Random belum ada (lagu kurang dari `FEWEST`), carousel tetap di slide awal.
+- [x] `RELEASE_NOTES.md`: bagian "Search hint, no mic" diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi dari `base-src.zip`, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: klik hint dari Search lalu Home terbuka di slide Random plays, kursor berubah jadi tangan saat di atas teks, klik tidak bocor ke chips di bawahnya, dan carousel tidak langsung pindah slide sendiri setelah dibuka.
+
+## Sesi 58db (hint di Search me-roll di tempat, bukan link ke Home)
+- Permintaan user: hint di bawah kolom search jangan jadi tombol ke carousel; rolling-nya harus bisa dilakukan langsung di situ.
+- [x] Dibatalkan dari sesi 58da: flag `home-hero-random` dan lompatan ke slide Random di `hero.rs::show`, serta `app.go(Page::Home)` dari hint.
+- [x] `pages.rs::search_head`: hint memuat `gacha::load` (reel yang sama dengan Home) dan klik pada hint memanggil `gacha::roll` + `preload`. Saat berputar hint menampilkan "rolling!!  Judul - Artis" dari sampul yang sedang lewat (`pos().round()`), lalu "Now playing: Judul - Artis" selama 6 dtk (`LINGER`), lalu kembali ke kalimat hint. Hint hanya bisa diklik jika reel ada (lagu yang kebaca minimal `FEWEST`); jika tidak, tetap teks biasa. Repaint tiap 33 ms selama hint menampilkan draw.
+- [x] `gacha.rs`: `Reel::line(now)` (teks satu baris) dan `step(app, reel, now)` (tik, lalu lonceng + `Action::Play` saat reel berhenti). `hero.rs` kini memanggil `gacha::step` juga, jadi Home dan Search berbagi satu jalur.
+- [x] Teks hint diganti jadi "Still stuck on what to listen to? Try random play! Tap here to roll it, just like in the carousel." (Indonesia di `i18n.rs`: "Masih bingung mau dengerin lagu apa? Coba random play deh! Tap di sini buat roll, kayak di carousel.").
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi dari `base-src.zip`, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: klik hint, teks berganti judul-judul yang lewat sambil berbunyi tik, lonceng saat berhenti, lagu mulai main; klik lagi saat berputar tidak melakukan apa-apa; pindah ke Home saat reel hasil roll dari Search masih ditahan tidak membuat carousel aneh; pindah halaman di tengah putaran tidak memulai lagu belakangan (ditangani `load`).
