@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58de)
+Terakhir diperbarui: 14 Des 2026 (sesi 58dg)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1494,3 +1494,19 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] `gacha.rs::search_roll`: `animate_bool_with_time(..., reel.line(now).is_some(), 0.3)` lagi (bukan `reel.busy()` dari 58dd). Reel terbuka selama berputar dan `LINGER` (6 dtk) setelah lagu mulai, sehingga sampul hasil dan cincin sempat terlihat, lalu melipat 0.3 dtk. Komentar dan doc dikembalikan; `RELEASE_NOTES.md` tanpa frasa "only while it rolls".
 - [x] `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek: tinggi area 230 yang nahan ~6 dtk setelah mendarat terasa wajar dan tidak mengganggu hasil pencarian di bawahnya. Jika terlalu lama, `LINGER` (6.0) bisa dikecilkan, atau reel dilepas lebih cepat dari teks.
+
+## Sesi 58df (hapus fade atas dan bawah saat scroll)
+- Permintaan user: hapus fade saat scroll di atas di semua tempat (termasuk Settings dan Search) dan fade di bawah di semua tempat.
+- [x] `pages.rs::page`: blok "Rows scrolling out of sight soften into the page's own ground" dihapus seluruhnya: gradien 36 px di dasar area scroll (semua halaman) dan `top_fade` di Library, Search, Settings, Downloads, Local, Transfer.
+- [x] `fx.rs`: `top_fade` dan konstanta `FADE` dihapus (tidak ada pemakai lain). `home_fade` (fade tebal di bawah judul Home yang menempel) dan pemanggilnya di `pinned_head` dihapus, termasuk variabel `ground` dan `k`; parameter `app` di `pinned_head` jadi `_app` supaya pemanggilnya tidak berubah. Import `shell` di `fx.rs` dibuang karena tidak terpakai lagi.
+- Tidak disentuh (bukan fade scroll halaman): gradien kartu carousel (`foot_fade` di `hero.rs`), fade sampul reel di `gacha.rs`, fade tepi lirik di `karaoke.rs` dan `nowplaying.rs`, wash warna latar halaman di `shell.rs`, kaca (frosted) pill player dan tab bar.
+- Akibat yang perlu dicek: tulisan "Home" yang menempel di atas kini menimpa baris yang lewat di bawahnya tanpa latar, dan tombol profil di pojok kanan atas juga menimpa isi halaman.
+- [x] `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: tidak ada warning variabel/import tak terpakai, tampilan Home saat scroll (judul menempel di atas baris) masih terbaca, dan tidak ada garis tajam di tepi atas/bawah area scroll.
+
+## Sesi 58dg (glow di judul Home yang menempel)
+- Permintaan user: judul Home yang tetap di atas saat di-scroll diberi shadow glow.
+- [x] `fx.rs`: `glow_text()` baru. egui tidak punya bayangan teks, jadi dibuat dari 3 cincin salinan teks (radius 5, 3, 1.6 px; 8 salinan per cincin; alfa 0.05, 0.07, 0.09, bergeser 1 px ke bawah) yang digambar di belakang teks asli. Tema gelap: glow hitam (`theme::shade`); tema terang: glow putih (kata-katanya gelap). Kekuatan glow dikali alfa teks.
+- [x] `pinned_head`: kata "Home" memakai glow penuh (1.0). Sapaan yang naik dan mengecil menuju posisi itu memakai glow sebesar `m` (progres scroll 0..1), jadi di posisi awal (di atas hero carousel) glow = 0 dan tampilan carousel tidak berubah.
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree. Ada `#[allow(clippy::too_many_arguments)]` di `glow_text` (8 argumen).
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: glow terbaca tapi tidak terlihat seperti kotak gelap di belakang tulisan, di tema gelap dan terang; kinerja scroll Home tetap mulus (26 gambar teks per frame untuk judul yang menempel). Jika terlalu tebal/tipis, ubah daftar `(radius, alfa)` di `glow_text`.

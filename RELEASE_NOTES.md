@@ -1,3 +1,8 @@
+## No more edge fades
+
+- Pages no longer fade out at the top or the bottom when they scroll. That goes for Home, Library, Search, Settings, Downloads, Local and Transfer: the rows now run to the edge of the page.
+- On Home, the word "Home" that stays at the top once you scroll has no fade under it any more. It gets a soft glow instead, so it still reads over the rows going by.
+
 ## Rolling sounds
 
 - The random plays reel now ticks as the sleeves go by: quick at first, then slower and slower until it stops on a song.
