@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58dp)
+Terakhir diperbarui: 14 Des 2026 (sesi 58dr)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1581,3 +1581,20 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] `home_fade` tidak bergantung pada opsi: dipanggil dari `pinned_head` seperti di 58do.
 - [x] `RELEASE_NOTES.md` bagian "No more edge fades" diganti jadi "Edge fades are an option". `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek: opsi muncul di Settings > Appearance dan tersimpan; mati = tidak ada fade lain selain fade atas Home; hidup = fade bawah dan fade bawah-kolom-search/judul-Settings kembali seperti sebelum sesi 58df; fade atas Home kini halus (tidak ada "patah"); pencarian di Settings menemukan "Edge fades". Jika masih terasa kurang halus, naikkan `DEPTH` (120) di `home_fade`.
+
+## Sesi 58dq (slider ketebalan fade atas Home)
+- Permintaan user: fade atas (Home) terlalu tebal; buat slider di Appearance untuk mengatur ketebalannya.
+- Tafsiran: "ketebalan" = tinggi fade dari tepi atas jendela, dalam px (bukan kepekatan). Kepekatan tetap `k * 0.96` yang naik saat scroll.
+- [x] `fx.rs::home_fade(ui, inner, ground, strength, height)`: digeser dari "solid sampai `inner.top()` lalu 120 px" menjadi satu rentang `height` dari atas layar: 30% pertama solid, sisanya memudar dengan smootherstep (40 pita, datar di kedua ujung). `height < 1` (slider 0) berarti tidak digambar. Dipanggil dari `pinned_head` dengan `app.top_fade_px`.
+- [x] `mod.rs`: field `top_fade_px: u32` (default 130 px, dulu efektifnya sekitar 159 px; disimpan di kunci `top_fade_px`, di-clamp 0..=`TOP_FADE_MAX` = 260).
+- [x] `pages.rs::settings_appearance`: baris "Top fade thickness" dengan slider 0-260 px di bawah "Edge fades". `seconds_slider` dijadikan `unit_slider(..., unit)` (label nilai/min/max memakai satuan, lebar label dilebarkan); crossfade memanggilnya dengan "s". `i18n.rs`: judul ("Ketebalan fade atas") dan deskripsi.
+- Slider tidak bergantung pada "Edge fades": fade atas Home tetap ada (kecuali slider 0).
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: slider tampil rapi (label "130 px", "260 px", "0 px") dan baris crossfade tetap rapi; menggeser slider langsung mengubah fade di Home; 130 px terasa lebih tipis dari sebelumnya dan "Home" yang menempel tetap kebaca; nilai tersimpan setelah restart. Jika yang dimaksud "tebal" ternyata kepekatan, bisa ditambah slider kedua.
+
+## Sesi 58dr (area di sekitar player bar tidak bisa diklik)
+- Laporan user (video rekaman layar `20261217-0934-13_5746799.mp4`, jendela 1252x354 di Home): kartu carousel di sekitar pill player (kiri, kanan, atas, bawahnya) tidak bisa diklik, dan kursor tetap panah, bukan tangan.
+- Penyebab: `shell::player_bar` mendaftarkan `ui.interact(full, "player-strip", Sense::hover())` pada seluruh strip pemutar (`bar_height()` = 78 px, selebar bagian utama jendela) di layer `Order::Middle`, di atas halaman. Itu dulu disengaja ("Clicks in the fade stay with the player") untuk fade bawah, tetapi kini fade itu opsional dan strip selebar jendela itu menelan hover dan klik di luar pill.
+- [x] `shell.rs::player_bar`: interaksi strip dihapus. Hanya pill (`bar-pill`, `Sense::click()`, dan tombol-tombol di dalamnya) yang menerima pointer; sisa strip milik halaman. Parameter `frosted` tidak terpakai lagi dan diganti nama `_frosted` agar pemanggilnya tidak berubah.
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil dan belum dicoba (sandbox tanpa cargo, tanpa egui untuk dicek). Cek: kartu di sekitar pill kembali bisa diklik dan kursor jadi tangan; menyeret/menggulung di strip itu menggulung halaman; pill tetap menerima klik, klik kanan, dan swipe-nya; dengan "Edge fades" hidup klik di area fade bawah menembus ke baris di bawahnya. Jika masih ada area yang tidak bisa diklik, penyebab lain: `Area` "player-bar" itu sendiri (bisa dicoba `.interactable(false)` pada Area bila tombol di dalamnya tetap bekerja).

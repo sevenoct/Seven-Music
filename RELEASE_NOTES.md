@@ -1,3 +1,7 @@
+## Clicks reach what is around the player bar
+
+- The area around the player bar (the strip across the bottom of the window, beside, above and below the pill) no longer swallows the pointer. Cards and rows there show the hand cursor again and can be clicked right up to the pill itself.
+
 ## Back inside Settings
 
 - Going back (touchpad swipe, mouse back button, the Back button or its keys) from inside a Settings group, or from a Listen together room, now returns to Settings instead of jumping on to the page before it. Going back once more leaves Settings.
@@ -11,7 +15,7 @@
 ## Edge fades are an option
 
 - New option in Settings, Appearance: "Edge fades", off by default. Off, pages carry on to the edges when they scroll. On, the soft fades come back: at the bottom of every page, at the top of Library, Downloads, Local and Transfer, and under the search box and under Settings' title.
-- Home's fade at the top, under the name that stays there once you scroll, is always there, on or off. It now dies away much more smoothly, with no visible line where it starts or ends.
+- Home's fade at the top, under the name that stays there once you scroll, is always there, on or off. It dies away smoothly, with no visible line where it starts or ends, and a new slider in Settings, Appearance, "Top fade thickness" sets how tall it is (0 removes it).
 - The name that stays on Home has a soft glow too.
 - The profile button sits a little lower, so it no longer crowds the window buttons at the top right.
 
