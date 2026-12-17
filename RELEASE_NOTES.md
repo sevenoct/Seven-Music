@@ -10,8 +10,8 @@
 
 ## No more edge fades
 
-- Pages no longer fade out at the top or the bottom when they scroll. That goes for Home, Library, Search, Settings, Downloads, Local and Transfer: the rows now run to the edge of the page.
-- On Home, the word "Home" that stays at the top once you scroll has no fade under it any more. It gets a soft glow instead, so it still reads over the rows going by. It now stands on the same line as the Back and Forward buttons, just to their right.
+- Pages no longer fade out at the top or the bottom when they scroll, except Home's top: Library, Search, Settings, Downloads, Local and Transfer now let the rows run to the edge of the page.
+- Home keeps its fade at the top, under the name that stays there once you scroll, and that name stays where it always was. It has a soft glow too.
 - The profile button sits a little lower, so it no longer crowds the window buttons at the top right.
 
 ## Rolling sounds

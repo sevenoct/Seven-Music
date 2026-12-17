@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58dn)
+Terakhir diperbarui: 14 Des 2026 (sesi 58do)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1564,3 +1564,11 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] `fx.rs::profile_button`: pusat avatar `inner.top() + 38.0` (dulu `+ 30.0`), turun 8 px. Pil tombol jendela berakhir sekitar 45 px dari atas; jarak avatar dari pil naik dari sekitar 6 px (saat hover, 3 px) menjadi sekitar 14 px. Berlaku di semua halaman yang memakai tombol ini; di Settings garis tengah avatar juga lebih dekat ke garis tengah judul (39 px dari atas kepala).
 - [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek: jarak ke pil sudah lega tanpa terasa turun terlalu jauh, dan di Settings avatar sejajar dengan judul. Jika kurang atau kelebihan, ubah angka 38.0.
+
+## Sesi 58do (judul Home yang menempel dikembalikan, fade atas Home dipasang lagi)
+- Permintaan user: tulisan "Home" yang menempel dikembalikan seperti yang lama, dan di Home bagian atasnya diberi fade.
+- [x] Sesi 58dm dibatalkan: `pages.rs` kembali memanggil `pinned_head(..., anchor, ...)` (rect yang digeser `lead`), dan `fx.rs::pinned_head` memakai lagi `inner.top() + 30.0` untuk kata "Home" dan `inner.top() + 13.0` untuk garis berhenti sapaan, sehingga posisinya sama seperti di `seven.patch` awal (sekitar 69 px dari atas dengan title bar sendiri).
+- [x] Fade atas Home dipasang lagi: `home_fade` (disalin persis dari `seven.patch` awal: solid dari pojok kiri atas layar sampai `inner.top()`, lalu gradien 84 px ke bawah, kekuatan `k * 0.96` dengan `k` naik 0 sampai 1 antara scroll 20 dan 80 px) beserta `use super::shell`, `ground = shell::page_ground(app)` dan parameter `app` di `pinned_head`. `inner` yang diberikan adalah `anchor`, jadi garis fade jatuh di tempat yang sama seperti dulu meski margin panel sudah 0.
+- Glow judul dari 58dg tetap ada (tidak terlihat jelas di atas fade). Fade lain (bawah semua halaman, atas Library/Search/Settings/Downloads/Local/Transfer) tetap dihapus seperti di 58df; tombol profil tetap di +38 px (58dn).
+- [x] `RELEASE_NOTES.md` bagian "No more edge fades" ditulis ulang. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: fade Home sama seperti dulu (tebal di atas, hilang ke bawah) dan tidak ada garis tajam di pinggirnya, "Home" kembali ke posisi lama, dan glow tidak terlihat aneh di atas fade.
