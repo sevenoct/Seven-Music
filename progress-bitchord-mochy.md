@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58do)
+Terakhir diperbarui: 14 Des 2026 (sesi 58dp)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1572,3 +1572,12 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Glow judul dari 58dg tetap ada (tidak terlihat jelas di atas fade). Fade lain (bawah semua halaman, atas Library/Search/Settings/Downloads/Local/Transfer) tetap dihapus seperti di 58df; tombol profil tetap di +38 px (58dn).
 - [x] `RELEASE_NOTES.md` bagian "No more edge fades" ditulis ulang. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek: fade Home sama seperti dulu (tebal di atas, hilang ke bawah) dan tidak ada garis tajam di pinggirnya, "Home" kembali ke posisi lama, dan glow tidak terlihat aneh di atas fade.
+
+## Sesi 58dp (fade Home lebih halus, opsi "Edge fades")
+- Permintaan user: (1) fade atas Home terlalu "patah" dari tebal ke tipis, bikin smooth; (2) opsi baru, default mati: bila hidup, fade/bayangan lama muncul lagi (di bawah kolom search, di bawah judul Settings, dan fade bawah seperti dulu); (3) fade atas Home yang baru tetap ada, opsi mati atau hidup.
+- [x] `fx.rs::home_fade`: dulu satu gradien linear 84 px (siku di kedua ujung). Kini solid dari pojok kiri atas sampai `inner.top()`, lalu 32 pita sepanjang 120 px dengan kurva smootherstep (`1 - (6t^5 - 15t^4 + 10t^3)`), datar di kedua ujung, sehingga tidak ada garis di awal maupun akhir. Kekuatan tetap `k * 0.96`.
+- [x] Opsi "Edge fades": field `App::edge_fades` (`mod.rs`: field, `get("edge_fades").is_some_and(|v| v == "1")` jadi default mati, `storage.set_string("edge_fades", ...)`), baris di Settings > Appearance (`pages.rs::settings_appearance`, di atas "Scroll long titles on hover"), dan dua entri `i18n.rs` (judul dan deskripsi, Indonesia).
+- [x] Saat hidup, blok fade lama dipulihkan persis dari `seven.patch` awal di `pages.rs::page`, sebelum `pinned_head`: pita gradien 36 px di dasar area scroll (semua halaman, termasuk Home) dan `top_fade` untuk Library, Search, Settings, Downloads, Local, Transfer (di bawah kepala di Search dan Settings: `up = false`). `top_fade` dan `FADE` (0.82) dipulihkan di `fx.rs`. Referensi atasnya memakai `anchor` (rect yang digeser `lead` untuk halaman tanpa kepala tetap), karena margin atas panel kini 0; hasilnya jatuh di tempat yang sama seperti dulu.
+- [x] `home_fade` tidak bergantung pada opsi: dipanggil dari `pinned_head` seperti di 58do.
+- [x] `RELEASE_NOTES.md` bagian "No more edge fades" diganti jadi "Edge fades are an option". `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: opsi muncul di Settings > Appearance dan tersimpan; mati = tidak ada fade lain selain fade atas Home; hidup = fade bawah dan fade bawah-kolom-search/judul-Settings kembali seperti sebelum sesi 58df; fade atas Home kini halus (tidak ada "patah"); pencarian di Settings menemukan "Edge fades". Jika masih terasa kurang halus, naikkan `DEPTH` (120) di `home_fade`.

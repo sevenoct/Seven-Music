@@ -8,10 +8,11 @@
 - The empty strip above every page is gone. When you scroll, rows now carry on up to the top edge of the window instead of being cut off along a line under the Back and Forward buttons.
 - Nothing moves at rest: each page still starts where it did. The Back and Forward buttons, the name that stays on Home and the profile button keep their places.
 
-## No more edge fades
+## Edge fades are an option
 
-- Pages no longer fade out at the top or the bottom when they scroll, except Home's top: Library, Search, Settings, Downloads, Local and Transfer now let the rows run to the edge of the page.
-- Home keeps its fade at the top, under the name that stays there once you scroll, and that name stays where it always was. It has a soft glow too.
+- New option in Settings, Appearance: "Edge fades", off by default. Off, pages carry on to the edges when they scroll. On, the soft fades come back: at the bottom of every page, at the top of Library, Downloads, Local and Transfer, and under the search box and under Settings' title.
+- Home's fade at the top, under the name that stays there once you scroll, is always there, on or off. It now dies away much more smoothly, with no visible line where it starts or ends.
+- The name that stays on Home has a soft glow too.
 - The profile button sits a little lower, so it no longer crowds the window buttons at the top right.
 
 ## Rolling sounds
