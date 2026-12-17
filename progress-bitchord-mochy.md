@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58dk)
+Terakhir diperbarui: 14 Des 2026 (sesi 58dn)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1541,3 +1541,26 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Belum ditangani: pil nama grup (di dalam sebuah grup Settings, menggantikan judul) masih kaca tembus pandang, jadi baris yang lewat di belakangnya bisa terlihat. Halaman Search belum diubah (kolom search dan chips masih di alur layout).
 - [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek: posisi awal Settings tidak bergeser, tinggi cadangan 114 px cocok (tidak ada loncatan di frame pertama saat masuk Settings atau masuk/keluar grup), kolom search tetap bisa diketik dan diklik, scroll roda mouse jalan di atas kepala, glow judul terbaca, dan tidak ada baris yang tampak di belakang kolom search.
+
+## Sesi 58dl (Settings dikembalikan, back dari grup Settings diperbaiki)
+- Permintaan user: (1) Settings dikembalikan seperti yang lama; (2) bila masuk salah satu grup Settings lalu kembali dengan gestur touchpad, harusnya kembali ke Settings, bukan langsung ke Home.
+- [x] Sesi 58dk dibatalkan seluruhnya: kepala Settings (judul + kotak search) kembali ke alur layout di atas area scroll (`head_above` = Settings atau Search, `lead` di atas kepala), `settings_head` memakai `page_title`, kotak search tanpa isi solid, `glow_text` di `fx.rs` kembali privat. Hasil `pages.rs` untuk bagian ini identik dengan sesi 58dj. Bagian "Settings: floating title and search box" dihapus dari `RELEASE_NOTES.md`; catatan 58dk di atas tidak berlaku lagi.
+- Penyebab bug: masuk sebuah grup hanya mengubah `app.settings_group` (atau `jam_open`), bukan halaman, jadi riwayat navigasi tidak punya langkah itu; `nav_back` langsung mengambil halaman sebelum Settings (Home). Semua jalur back (swipe dua jari di `mod.rs`, tombol mouse dan tombol keyboard di `actions.rs`, tombol Back di `shell.rs`) memanggil `nav_back`.
+- [x] `mod.rs::nav_back`: bila di Settings dan `jam_open`, tutup ruang itu (`jam_open = false`); bila di Settings dan sedang di dalam grup (`settings_group` terisi dan kotak search Settings kosong), `settings_group = None`; baru setelah itu mengambil halaman dari riwayat. Back dari Settings root berjalan seperti biasa.
+- [x] `pages.rs::page`: `to_top` juga bernilai benar ketika `(settings_group, jam_open)` berubah dari frame sebelumnya (kunci data egui `settings-inside`), supaya Settings mulai dari atas setelah keluar dari grup lewat back dari luar halaman. Bendera `settings-to-top` yang lama tetap bekerja.
+- Efek samping yang disengaja: jalan pintas yang membuka grup langsung (tombol profil ke "Account", "About Seven" dari tab bar, "Dynamic island") kini juga butuh satu back ekstra untuk keluar dari grup itu sebelum kembali ke halaman asal.
+- [x] `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: swipe/tombol back dari dalam grup Settings kembali ke daftar Settings dan swipe kedua ke halaman sebelumnya; forward masih bekerja; dari ruang Listen together back kembali ke Settings; dan Settings kembali tampil persis seperti sebelum sesi 58dk.
+
+## Sesi 58dm (judul Home yang menempel sejajar dengan Back/Forward)
+- Permintaan user: tulisan "Home" yang menempel saat scroll dipindahkan ke atas lagi, di samping tombol Back/Forward, sejajar.
+- [x] `pages.rs::page`: `pinned_head` kembali menerima `out.inner_rect` (bukan `anchor` yang digeser `lead`); `profile_button` tetap memakai `anchor`. `fx.rs::pinned_head`: pusat vertikal kata "Home" `inner.top() + 26.0` (dulu `+ 30.0` pada rect yang sudah digeser `lead`, sekitar 69 px dari atas), sama dengan pusat tombol Back/Forward (`shell::top_bar`: Area di y = 12, tinggi 28, jadi pusat 26). Garis tempat sapaan berhenti diubah `+ 13.0` menjadi `+ 9.0` (geser sama, 4 px) supaya sapaan yang mengecil tetap berhenti sejajar dengan namanya. Posisi x tidak berubah (kolom halaman, di kanan tombol).
+- Tombol profil di Home tetap di garisnya yang lama (sekitar 69 px dari atas), jadi kini tidak sejajar dengan judul. Bisa dipindah ke garis yang sama bila user mau.
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: "Home" sejajar dengan chevron dan tidak menimpa tombol Forward (lebar kolom halaman = `PAGE_LEFT`), transisi sapaan menjadi "Home" mulus, dan di tema terang/gelap glow tetap terbaca di sana.
+
+## Sesi 58dn (tombol profil diturunkan sedikit)
+- Permintaan user: tombol profil, saat halaman tidak di-scroll, terlalu mepet dengan tombol jendela di pojok kanan atas; turunkan sedikit.
+- [x] `fx.rs::profile_button`: pusat avatar `inner.top() + 38.0` (dulu `+ 30.0`), turun 8 px. Pil tombol jendela berakhir sekitar 45 px dari atas; jarak avatar dari pil naik dari sekitar 6 px (saat hover, 3 px) menjadi sekitar 14 px. Berlaku di semua halaman yang memakai tombol ini; di Settings garis tengah avatar juga lebih dekat ke garis tengah judul (39 px dari atas kepala).
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: jarak ke pil sudah lega tanpa terasa turun terlalu jauh, dan di Settings avatar sejajar dengan judul. Jika kurang atau kelebihan, ubah angka 38.0.

@@ -1,7 +1,7 @@
-## Settings: floating title and search box
+## Back inside Settings
 
-- On Settings, the title and the search box still stay at the top when you scroll, but there is no band behind them any more: the rows scroll on under them up to the top edge.
-- The "Settings" title has the same soft glow as the name that stays on Home, and the search box is solid so the rows going by don't show through it.
+- Going back (touchpad swipe, mouse back button, the Back button or its keys) from inside a Settings group, or from a Listen together room, now returns to Settings instead of jumping on to the page before it. Going back once more leaves Settings.
+- Settings starts again from its top when you leave a group that way.
 
 ## Pages run up to the top edge
 
@@ -11,7 +11,8 @@
 ## No more edge fades
 
 - Pages no longer fade out at the top or the bottom when they scroll. That goes for Home, Library, Search, Settings, Downloads, Local and Transfer: the rows now run to the edge of the page.
-- On Home, the word "Home" that stays at the top once you scroll has no fade under it any more. It gets a soft glow instead, so it still reads over the rows going by.
+- On Home, the word "Home" that stays at the top once you scroll has no fade under it any more. It gets a soft glow instead, so it still reads over the rows going by. It now stands on the same line as the Back and Forward buttons, just to their right.
+- The profile button sits a little lower, so it no longer crowds the window buttons at the top right.
 
 ## Rolling sounds
 
