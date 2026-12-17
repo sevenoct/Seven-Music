@@ -1,3 +1,13 @@
+## Settings: floating title and search box
+
+- On Settings, the title and the search box still stay at the top when you scroll, but there is no band behind them any more: the rows scroll on under them up to the top edge.
+- The "Settings" title has the same soft glow as the name that stays on Home, and the search box is solid so the rows going by don't show through it.
+
+## Pages run up to the top edge
+
+- The empty strip above every page is gone. When you scroll, rows now carry on up to the top edge of the window instead of being cut off along a line under the Back and Forward buttons.
+- Nothing moves at rest: each page still starts where it did. The Back and Forward buttons, the name that stays on Home and the profile button keep their places.
+
 ## No more edge fades
 
 - Pages no longer fade out at the top or the bottom when they scroll. That goes for Home, Library, Search, Settings, Downloads, Local and Transfer: the rows now run to the edge of the page.

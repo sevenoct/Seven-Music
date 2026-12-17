@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58dg)
+Terakhir diperbarui: 14 Des 2026 (sesi 58dk)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1510,3 +1510,34 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] `pinned_head`: kata "Home" memakai glow penuh (1.0). Sapaan yang naik dan mengecil menuju posisi itu memakai glow sebesar `m` (progres scroll 0..1), jadi di posisi awal (di atas hero carousel) glow = 0 dan tampilan carousel tidak berubah.
 - [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree. Ada `#[allow(clippy::too_many_arguments)]` di `glow_text` (8 argumen).
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek: glow terbaca tapi tidak terlihat seperti kotak gelap di belakang tulisan, di tema gelap dan terang; kinerja scroll Home tetap mulus (26 gambar teks per frame untuk judul yang menempel). Jika terlalu tebal/tipis, ubah daftar `(radius, alfa)` di `glow_text`.
+
+## Sesi 58dh (bar/kotak hitam di atas dihapus, sisa Back dan Forward)
+- Permintaan user: hilangkan bar atau kotak hitam di atas di semua tempat, sisakan tombol back dan forward.
+- Tafsiran: kotak hitam di atas = pil near-black berisi tombol minimize/maximize/close di pojok kanan atas (`titlebar::window_buttons`, `paint_pill`), yang ada di semua halaman. Di player (maximized) tombolnya datar tanpa kotak, tapi memakai jalur yang sama. Back dan Forward (`shell::top_bar`) tidak disentuh.
+- [x] `titlebar.rs`: konstanta `WINDOW_BUTTONS = false`. `buttons_rect` mengembalikan `None` saat mati, jadi `window_buttons` langsung keluar (tidak menggambar apa pun) dan tata letak lain (`right_gap`, `shell.rs` memakai `buttons_rect`) tidak lagi menyisakan ruang kosong di kanan atas. Kode gambar pil dan tombol dibiarkan; balik ke `true` untuk memunculkannya lagi.
+- Tetap jalan: strip atas untuk memindah jendela dan klik dua kali untuk maximize/restore (`drag_area`), resize dari tepi (`resize_edges`). Close dan minimize lewat Alt+F4 atau taskbar. Jendela mini player (`mini.rs`) tidak disentuh: ia punya tombolnya sendiri dan tidak punya cara lain untuk ditutup.
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: tidak ada warning kode tak terpakai di `titlebar.rs`, tidak ada ruang kosong aneh di kanan atas di halaman-halaman dan di player, dan klik dua kali di strip atas masih maximize. Jika yang dimaksud user ternyata bukan pil ini (misalnya bar lain), kembalikan `WINDOW_BUTTONS` ke `true` dan tanyakan bar mana lewat screenshot.
+
+## Sesi 58di (pil tombol jendela dikembalikan)
+- User: yang dimaksud bukan pil tombol jendela (minimize/maximize/close), tetapi "strip hitam" di atas; pil dibiarkan.
+- [x] `titlebar.rs` dikembalikan persis seperti di `seven.patch` sebelum sesi 58dh (tanpa konstanta `WINDOW_BUTTONS`). Bagian "Clean top of the window" dihapus dari `RELEASE_NOTES.md`. Sesi 58dh di atas tidak berlaku lagi. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum jelas strip hitam yang mana. Sudah dihapus di 58df: fade atas/bawah (`top_fade`, `home_fade`, gradien dasar area scroll). Kandidat lain yang belum disentuh: wash latar halaman di `shell.rs::background` (dim hitam 0.42 + gradien ke warna dasar), `pages.rs::page_wash` (komentarnya menyebut "black bars" bila wash tidak sampai ke tepi atas), dan margin atas CentralPanel (`top_margin(14, 42.0) + 30`). Perlu screenshot dari user yang menunjuk strip itu, halaman dan temanya.
+
+## Sesi 58dj (strip kosong di atas halaman dihapus)
+- User menjelaskan: "strip hitam" = margin kosong di atas isi halaman, tempat tombol Back dan Forward berdiri. Itu margin atas `CentralPanel` (`top_margin(14, 42.0) + 30` = 37 px dengan title bar sendiri, ditambah `add_space(2.0)`) yang memotong isi halaman yang di-scroll ke atas, dengan garis potong di bawah tombol.
+- [x] `mod.rs`: margin atas panel jadi 0 dan `ui.add_space(2.0)` dihapus. Fungsi baru `page_top()` = ukuran margin lama (dipakai halaman).
+- [x] `pages.rs::page`: `lead = page_top() + 2.0`. Di halaman yang punya head tetap di atas scroll (Search, Settings, bukan mode Jam) `lead` ditaruh di atas head itu (`head_above`); di halaman lain `lead` jadi baris pertama isi scroll (`ui.add_space(lead)` di awal `area.show`), sehingga posisi isi saat diam sama persis seperti sebelumnya tetapi area scroll kini sampai ke tepi atas jendela. `settings_head_shown` dipindah ke atas.
+- [x] `anchor` baru: `out.inner_rect` digeser turun sebesar `lead` (bila tidak `head_above`) dan dipakai `pinned_head` (judul Home yang menempel dan sapaan) serta `profile_button`, supaya posisi layar keduanya tidak berubah. Tidak ada perubahan di `fx.rs` atau `hero.rs`.
+- Efek: baris yang di-scroll ke atas kini lewat di bawah tombol Back/Forward, judul "Home" yang menempel, dan tombol profil, tanpa latar. Judul punya glow (58dg); tombol Back/Forward dan profil belum.
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: posisi awal tiap halaman tidak bergeser (Home, Library, Settings, Search, album/playlist), `page_wash` masih menutupi tepi atas, dan tidak ada baris yang berhenti di garis di bawah tombol Back/Forward saat scroll.
+
+## Sesi 58dk (kepala Settings melayang, tanpa pita)
+- Permintaan user (dengan screenshot Zenith, blurnya diabaikan): di Settings, kolom search tetap di atas saat scroll tetapi tanpa pita/kotak di belakangnya, dan judul "Settings" diberi glow seperti "Home".
+- [x] `pages.rs::page`: `settings_head` tidak lagi di alur layout di atas scroll. `head_above` sekarang hanya untuk Search. Untuk Settings, area scroll mulai dari tepi atas panel; baris pertama isinya `lead` + `head_h` (tinggi kepala, diukur frame sebelumnya dan disimpan di data egui dengan kunci `("settings-head-h", mode-grup)`; cadangan 114 px untuk frame pertama), sehingga posisi saat diam sama seperti sebelumnya.
+- [x] Kepala digambar setelah area scroll di layer yang sama (`ui.new_child` dengan `max_rect` dari `panel_top` ke dasar), jadi berada di atas baris yang lewat dan roda mouse tetap menggulung halaman di atasnya (bukan `egui::Area`, yang akan memblokir scroll di wilayahnya). `panel_top` = atas panel + `lead`; potret profil tetap di garis judul.
+- [x] `settings_head`: judul memakai `fx::glow_text` (kini `pub(super)`), ukuran dan posisi sama dengan `page_title` (bold 34, tinggi 42, jarak 18). `settings_search_bar`: kotak diisi `theme::panel(0.96)` dulu lalu kaca 0.09, agar baris di belakangnya tidak tembus.
+- Belum ditangani: pil nama grup (di dalam sebuah grup Settings, menggantikan judul) masih kaca tembus pandang, jadi baris yang lewat di belakangnya bisa terlihat. Halaman Search belum diubah (kolom search dan chips masih di alur layout).
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: posisi awal Settings tidak bergeser, tinggi cadangan 114 px cocok (tidak ada loncatan di frame pertama saat masuk Settings atau masuk/keluar grup), kolom search tetap bisa diketik dan diklik, scroll roda mouse jalan di atas kepala, glow judul terbaca, dan tidak ada baris yang tampak di belakang kolom search.
