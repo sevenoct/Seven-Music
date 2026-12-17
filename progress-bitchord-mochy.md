@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58dr)
+Terakhir diperbarui: 14 Des 2026 (sesi 58dt)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1598,3 +1598,18 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] `shell.rs::player_bar`: interaksi strip dihapus. Hanya pill (`bar-pill`, `Sense::click()`, dan tombol-tombol di dalamnya) yang menerima pointer; sisa strip milik halaman. Parameter `frosted` tidak terpakai lagi dan diganti nama `_frosted` agar pemanggilnya tidak berubah.
 - [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil dan belum dicoba (sandbox tanpa cargo, tanpa egui untuk dicek). Cek: kartu di sekitar pill kembali bisa diklik dan kursor jadi tangan; menyeret/menggulung di strip itu menggulung halaman; pill tetap menerima klik, klik kanan, dan swipe-nya; dengan "Edge fades" hidup klik di area fade bawah menembus ke baris di bawahnya. Jika masih ada area yang tidak bisa diklik, penyebab lain: `Area` "player-bar" itu sendiri (bisa dicoba `.interactable(false)` pada Area bila tombol di dalamnya tetap bekerja).
+
+## Sesi 58ds (slider fade atas = tebal-tipis, bukan tinggi)
+- Koreksi user: slider "Top fade thickness" harus mengatur tebal-tipis (kepekatan) fade, bukan panjang-pendeknya. Mengganti tafsiran di sesi 58dq.
+- [x] `fx.rs::home_fade(ui, inner, ground, strength)`: tinggi kini tetap, `HEIGHT = 160` px dari atas layar (30% pertama solid, sisanya smootherstep, 40 pita); parameter `height` dihapus. `strength` = `k * 0.96 * top_fade_pct / 100`, jadi slider mengalikan kepekatan; 100% = kepekatan lama, 0 = tidak digambar.
+- [x] `mod.rs`: `top_fade_px` diganti `top_fade_pct: u32` (kunci simpan `top_fade_pct`, default 60, di-clamp 0..=100); konstanta `TOP_FADE_MAX` dihapus. `pages.rs`: slider 0-100 dengan satuan "%", deskripsi baru. `i18n.rs`: terjemahan deskripsi diganti (judul "Ketebalan fade atas" tetap).
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: slider menampilkan "0 %", "100 %", nilai di tengah; menggesernya langsung mengubah kepekatan fade di Home; default 60% terasa lebih tipis dari sebelumnya dan "Home" yang menempel tetap terbaca. Kunci lama `top_fade_px` (dari 58dq, belum pernah dirilis) tidak dipakai lagi.
+
+## Sesi 58dt (slider gaya liquid glass)
+- Permintaan user (gambar referensi: trek tebal berujung bulat, tombol kapsul kaca lebar yang tembus pandang): kerjakan gaya liquid glass untuk slider.
+- [x] `widgets.rs`: `capsule_gradient` (kapsul dari mesh kipas dengan gradien vertikal) dan `liquid_knob(p, c, size, press, fade)`: bayangan 3 lapis di bawah, badan kaca putih kebiruan (opasitas 0.40 di atas ke 0.10 di bawah, makin bening saat ditekan), goresan miring di tengah (poligon cembung), garis tepi (putih 150/255 tema gelap, abu 60/255 tema terang), dan cahaya tipis di bagian dalam tepi atas. Saat ditekan membesar 14%. Tidak ada refraksi sungguhan (egui tidak bisa memburamkan atau membengkokkan isi di belakang bentuk), jadi "kaca"-nya lapisan putih tembus pandang.
+- [x] `pages.rs::unit_slider` (dipakai crossfade dan Top fade thickness): trek 8 px (dulu 4) berujung bulat, ruang di kedua ujung selebar setengah knob (inset 40 total), isian aksen diperpanjang 15% lebar knob ke bawah kaca supaya warnanya tembus di knob, plus garis kilap tipis di atas isian. Knob 36x22 (+5% saat hover).
+- Tidak diubah (tetap `glass_knob` bulat): slider vertikal Equalizer (`pages.rs`), slider progres dan volume di pemutar (`shell.rs`). Bisa menyusul bila user mau.
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: bentuk kapsul rapi (ujung bulat, tidak bergerigi), tembus pandangnya cukup supaya isian kelihatan di dalam knob, tema gelap dan terang (rim dan bayangan terbaca), posisi 0% dan 100% knob tidak keluar dari baris, label nilai di kiri tidak bertabrakan dengan knob. Jika kurang "kaca", naikkan opasitas goresan atau rim di `liquid_knob`.

@@ -1,3 +1,8 @@
+## Liquid glass sliders
+
+- The sliders in Settings (crossfade length, top fade thickness) now look like liquid glass: a thick track with round ends, and a wide clear capsule for a knob. The track's fill shows through the knob, which has a soft shadow, a bright rim, light along its top edge and a faint slanted sheen. Pressed, it swells and clears a little more.
+- The equalizer's vertical sliders and the player's progress and volume sliders keep their round knobs for now.
+
 ## Clicks reach what is around the player bar
 
 - The area around the player bar (the strip across the bottom of the window, beside, above and below the pill) no longer swallows the pointer. Cards and rows there show the hand cursor again and can be clicked right up to the pill itself.
@@ -15,7 +20,7 @@
 ## Edge fades are an option
 
 - New option in Settings, Appearance: "Edge fades", off by default. Off, pages carry on to the edges when they scroll. On, the soft fades come back: at the bottom of every page, at the top of Library, Downloads, Local and Transfer, and under the search box and under Settings' title.
-- Home's fade at the top, under the name that stays there once you scroll, is always there, on or off. It dies away smoothly, with no visible line where it starts or ends, and a new slider in Settings, Appearance, "Top fade thickness" sets how tall it is (0 removes it).
+- Home's fade at the top, under the name that stays there once you scroll, is always there, on or off. It dies away smoothly, with no visible line where it starts or ends, and a new slider in Settings, Appearance, "Top fade thickness" sets how thick it lays, from thin (the rows show through) to thick; zero removes it.
 - The name that stays on Home has a soft glow too.
 - The profile button sits a little lower, so it no longer crowds the window buttons at the top right.
 
