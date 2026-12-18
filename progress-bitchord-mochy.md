@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58dw)
+Terakhir diperbarui: 14 Des 2026 (sesi 58dx)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1637,3 +1637,10 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] `tabbar.rs`: `size` Settings 24.0 diganti 16.5, sehingga tampil sekitar 15.2 x 13.8 px, sebanding dengan Library dan Home. Ukuran Home (22), Search (22), Library (24) tidak diubah.
 - [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek: keempat ikon tampak sama besar, gelap-terang, dan saat aktif (versi terisi). Jika roda gigi masih kebesaran atau terlalu kecil, ubah angka 16.5 (tiap 1.0 = 6% ukuran).
+
+## Sesi 58dx (default slider Top fade thickness jadi 100%)
+- Permintaan user: untuk pengguna baru slider harus penuh; ganti default ke 100.
+- [x] `mod.rs`: `top_fade_pct` default 100 (dulu 60) bila kunci `top_fade_pct` belum tersimpan; yang sudah menyimpan nilai sendiri tidak berubah. Kepekatan fade atas Home untuk pengguna baru kini `k * 0.96` penuh.
+- [x] `RELEASE_NOTES.md` tidak perlu diubah (tidak menyebut nilai default). `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek pada instalasi baru (tanpa data tersimpan): slider "Top fade thickness" terbuka di posisi penuh.
+
