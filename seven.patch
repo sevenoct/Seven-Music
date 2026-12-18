@@ -11607,7 +11607,7 @@ index 0000000..65e02cc
 +}
 diff --git a/src/ui/fx.rs b/src/ui/fx.rs
 new file mode 100644
-index 0000000..4d324f5
+index 0000000..0d3afe5
 --- /dev/null
 +++ b/src/ui/fx.rs
 @@ -0,0 +1,704 @@
@@ -12213,9 +12213,9 @@ index 0000000..4d324f5
 +
 +/// Home's fade under the name that stays at the top: thickest at the window's very top edge,
 +/// then thinner and thinner down `HEIGHT` points, until it is gone. Its thickness follows
-+/// `(1 - t)^2` (t from 0 at the top to 1 at its foot), so it never holds at one strength, there
-+/// is no line where it starts, and it eases out with no line where it ends, in 64 bands.
-+/// `strength` is how thick it lays at the top: 1 is nearly solid ground, less lets the rows
++/// `(1 - t)^1.5` (t from 0 at the top to 1 at its foot), so it never holds at one strength,
++/// there is no line where it starts, and it eases out with no line where it ends, in 64 bands.
++/// `strength` is how thick it lays at the top: 1 is solid ground there, less lets the rows
 +/// show through more.
 +fn home_fade(ui: &Ui, inner: Rect, ground: Color32, strength: f32) {
 +    if strength <= 0.01 {
@@ -12225,10 +12225,10 @@ index 0000000..4d324f5
 +    // A layer painter: the page's own is clipped to the panel's margins, which cut the fade.
 +    let painter = ui.ctx().layer_painter(ui.layer_id()).with_clip_rect(Rect::from_min_max(screen.min, pos2(inner.right(), screen.bottom())));
 +    const STEPS: usize = 64;
-+    const HEIGHT: f32 = 180.0;
++    const HEIGHT: f32 = 200.0;
 +    let ink = |i: usize| {
 +        let t = i as f32 / STEPS as f32;
-+        theme::with_alpha(ground, strength * (1.0 - t) * (1.0 - t))
++        theme::with_alpha(ground, strength * (1.0 - t).powf(1.5))
 +    };
 +    for i in 0..STEPS {
 +        let y = |i: usize| screen.top() + HEIGHT * i as f32 / STEPS as f32;
@@ -12255,7 +12255,7 @@ index 0000000..4d324f5
 +            };
 +            let m = theme::ease_in_out((scroll_y / 90.0).clamp(0.0, 1.0));
 +            let k = theme::ease_out(((scroll_y - 20.0) / 60.0).clamp(0.0, 1.0));
-+            home_fade(ui, inner, ground, k * 0.96 * app.top_fade_pct as f32 / 100.0);
++            home_fade(ui, inner, ground, k * app.top_fade_pct as f32 / 100.0);
 +            // Where Home's hero said it would put the title this frame (nothing while it is loading).
 +            let greet = ctx.data(|d| d.get_temp::<(String, f32, f32, u64)>(Id::new("home-greet"))).filter(|g| g.3 == ctx.cumulative_pass_nr());
 +            let x = greet.as_ref().map_or(left + 2.0, |g| g.1);

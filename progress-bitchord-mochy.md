@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58dx)
+Terakhir diperbarui: 14 Des 2026 (sesi 58dy)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1643,4 +1643,10 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] `mod.rs`: `top_fade_pct` default 100 (dulu 60) bila kunci `top_fade_pct` belum tersimpan; yang sudah menyimpan nilai sendiri tidak berubah. Kepekatan fade atas Home untuk pengguna baru kini `k * 0.96` penuh.
 - [x] `RELEASE_NOTES.md` tidak perlu diubah (tidak menyebut nilai default). `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek pada instalasi baru (tanpa data tersimpan): slider "Top fade thickness" terbuka di posisi penuh.
+
+## Sesi 58dy (fade atas Home lebih tebal di 100%)
+- Keluhan user: di 100% fade atas Home masih kurang tebal.
+- [x] `fx.rs::home_fade`: kekuatan puncak di tepi atas kini 1.0 (pekat penuh) pada slider 100% (dulu `k * 0.96`; pemanggil di `pinned_head` kini `k * top_fade_pct / 100`). Kurva `(1 - t)^1.5` (dulu `(1 - t)^2`) sehingga menipisnya lebih pelan dan tetap datar di kaki (turunan 0 di t = 1). `HEIGHT` 200 px (dulu 180). Perbandingan kepekatan pada slider 100%: di tepi atas 0.96 jadi 1.0; di 25% tinggi 0.54 jadi 0.65; di 50% 0.24 jadi 0.35; di 75% 0.06 jadi 0.125; di sekitar 69 px (tempat tulisan "Home" menempel) sekitar 0.37 jadi sekitar 0.53.
+- [x] `RELEASE_NOTES.md` tidak perlu diubah (tidak menyebut angka). `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: 100% kini terasa cukup tebal, tidak ada garis di kaki fade (pangkat 1.5 sedikit kurang datar daripada 2), dan "Home" yang menempel terbaca. Jika masih kurang tebal, turunkan pangkat (1.2) atau naikkan `HEIGHT`.
 
