@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58dt)
+Terakhir diperbarui: 14 Des 2026 (sesi 58dw)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1613,3 +1613,27 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Tidak diubah (tetap `glass_knob` bulat): slider vertikal Equalizer (`pages.rs`), slider progres dan volume di pemutar (`shell.rs`). Bisa menyusul bila user mau.
 - [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek: bentuk kapsul rapi (ujung bulat, tidak bergerigi), tembus pandangnya cukup supaya isian kelihatan di dalam knob, tema gelap dan terang (rim dan bayangan terbaca), posisi 0% dan 100% knob tidak keluar dari baris, label nilai di kiri tidak bertabrakan dengan knob. Jika kurang "kaca", naikkan opasitas goresan atau rim di `liquid_knob`.
+
+## Sesi 58du (fade atas Home menipis bertahap, label persen dihapus)
+- Keluhan user: fade atas masih tidak halus; harusnya dari paling atas tebal lalu menipis terus-menerus. Dan hapus keterangan persen di baris slider itu.
+- Penyebab: kurva 58ds punya dataran solid di 30% pertama (48 px sama pekat) lalu smootherstep datar di kedua ujung, sehingga tampak seperti pita solid yang tiba-tiba memudar.
+- [x] `fx.rs::home_fade`: tanpa dataran. Kepekatan di tinggi `t` (0 di tepi atas layar, 1 di kaki) = `strength * (1 - t)^2`, jadi paling pekat tepat di tepi atas dan terus menipis; kakinya mendatar sendiri (turunan 0 di t = 1). `HEIGHT` 180 px (dulu 160), 64 pita (dulu 40). Parameter `strength` tetap `k * 0.96 * top_fade_pct / 100`.
+- [x] `pages.rs::unit_slider`: satuan kosong ("") berarti tanpa angka di samping slider (nilai, maksimum, minimum tidak digambar dan tidak ada jarak untuk mereka). Slider "Top fade thickness" memakai satuan kosong; slider crossfade tetap menampilkan "s". Nama untuk aksesibilitas tetap dikirim.
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: tidak ada pita solid di tepi atas dan tidak ada garis di mana pun; tulisan "Home" yang menempel (sekitar 69 px dari atas, kepekatan fade di situ sekitar 38% dari kekuatan) masih terbaca berkat glow; jika baris di belakangnya terlalu terlihat, naikkan `HEIGHT` atau ganti pangkat 2 menjadi lebih kecil (1.6).
+
+## Sesi 58dv (pill slider = pill toggle, tanpa efek kaca tambahan)
+- Keluhan user: pill kaca slider harus sama dengan pill toggle saat ditekan, tanpa efek kaca aneh; dan saat tidak ditekan berbentuk putih seperti toggle.
+- [x] `widgets.rs`: fungsi baru `pill_knob(p, knob, press, fade)` berisi persis gambar pill toggle (bayangan lembut yang hilang saat ditekan, badan putih yang jadi kaca bening 84% saat ditekan, garis tepi putih 1.5 px dan garis kilap di atas). `switch_paint` memanggilnya sehingga tampilan toggle tidak berubah. `liquid_knob` dan `capsule_gradient` (dari sesi 58dt: gradien, goresan miring, bibir cahaya, bayangan 3 lapis) dihapus.
+- [x] `pages.rs::unit_slider`: pill berukuran seperti pill toggle setinggi 26: diam 27.3x22, ditekan 40.3x33.8 (interpolasi dengan `widgets::pressed`); tanpa pembesaran saat hover; garis kilap di atas isian dihapus (isian polos). Trek tetap 8 px berujung bulat dan isian masih memanjang 15% lebar pill ke bawahnya agar tembus saat pill bening. Variabel hover yang tak terpakai dihapus.
+- Tidak diubah: slider vertikal Equalizer dan slider progres/volume pemutar (tetap `glass_knob` bulat).
+- [x] `RELEASE_NOTES.md` bagian slider ditulis ulang. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: pill slider putih dan sama dengan pill toggle saat diam, saat digenggam menjadi kaca persis seperti toggle ditekan, dan tidak keluar dari baris di ujung 0 dan 100 (ruang 20 px di tiap ujung trek).
+
+
+## Sesi 58dw (ikon Settings di sidebar disamakan)
+- Keluhan user: ikon Settings di sidebar paling besar sendiri; samakan dengan yang lain.
+- Penyebab: semua ikon digambar dari kanvas PNG 256x256 dengan ukuran tab sendiri (`tabbar.rs::TABS`), tetapi gambar roda gigi mengisi 84% x 92% kanvasnya (bbox 21,10 sampai 235,246), sedangkan Home, Search, dan Library hanya 62-64% (sekitar 160 dari 256). Pada `size: 24.0` roda gigi tampil setinggi sekitar 22 px, sementara Home 13.8 px, Search 13.9 px, dan Library 15 px.
+- [x] `tabbar.rs`: `size` Settings 24.0 diganti 16.5, sehingga tampil sekitar 15.2 x 13.8 px, sebanding dengan Library dan Home. Ukuran Home (22), Search (22), Library (24) tidak diubah.
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: keempat ikon tampak sama besar, gelap-terang, dan saat aktif (versi terisi). Jika roda gigi masih kebesaran atau terlalu kecil, ubah angka 16.5 (tiap 1.0 = 6% ukuran).

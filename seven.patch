@@ -11607,10 +11607,10 @@ index 0000000..65e02cc
 +}
 diff --git a/src/ui/fx.rs b/src/ui/fx.rs
 new file mode 100644
-index 0000000..b948585
+index 0000000..4d324f5
 --- /dev/null
 +++ b/src/ui/fx.rs
-@@ -0,0 +1,703 @@
+@@ -0,0 +1,704 @@
 +//! Small effects borrowed from Mochy Music: the like burst, the press
 +//! bounce, the visualizer beside the player, the staggered entrance of cards and the
 +//! greeting on Home. Everything is drawn with the painter calls the rest of the app
@@ -12211,10 +12211,12 @@ index 0000000..b948585
 +    }
 +}
 +
-+/// Home's fade under the name that stays at the top: solid for the first 30% of its height
-+/// (`HEIGHT` points from the window's top), then dying away on a smootherstep curve (flat at
-+/// both ends, in 40 bands), so there is no line where it starts or where it ends. `strength`
-+/// is how thick it lays: 1 is nearly solid ground, less lets the rows show through more.
++/// Home's fade under the name that stays at the top: thickest at the window's very top edge,
++/// then thinner and thinner down `HEIGHT` points, until it is gone. Its thickness follows
++/// `(1 - t)^2` (t from 0 at the top to 1 at its foot), so it never holds at one strength, there
++/// is no line where it starts, and it eases out with no line where it ends, in 64 bands.
++/// `strength` is how thick it lays at the top: 1 is nearly solid ground, less lets the rows
++/// show through more.
 +fn home_fade(ui: &Ui, inner: Rect, ground: Color32, strength: f32) {
 +    if strength <= 0.01 {
 +        return;
@@ -12222,12 +12224,11 @@ index 0000000..b948585
 +    let screen = ui.ctx().content_rect();
 +    // A layer painter: the page's own is clipped to the panel's margins, which cut the fade.
 +    let painter = ui.ctx().layer_painter(ui.layer_id()).with_clip_rect(Rect::from_min_max(screen.min, pos2(inner.right(), screen.bottom())));
-+    const STEPS: usize = 40;
-+    const SOLID: f32 = 0.3;
-+    const HEIGHT: f32 = 160.0;
++    const STEPS: usize = 64;
++    const HEIGHT: f32 = 180.0;
 +    let ink = |i: usize| {
-+        let t = ((i as f32 / STEPS as f32 - SOLID) / (1.0 - SOLID)).clamp(0.0, 1.0);
-+        theme::with_alpha(ground, strength * (1.0 - t * t * t * (t * (t * 6.0 - 15.0) + 10.0)))
++        let t = i as f32 / STEPS as f32;
++        theme::with_alpha(ground, strength * (1.0 - t) * (1.0 - t))
 +    };
 +    for i in 0..STEPS {
 +        let y = |i: usize| screen.top() + HEIGHT * i as f32 / STEPS as f32;
@@ -18942,7 +18943,7 @@ index 0000000..3592a62
 +    wide(ui, crate::i18n::t("Start listening"), true)
 +}
 diff --git a/src/ui/pages.rs b/src/ui/pages.rs
-index 899a3c7..77160ce 100644
+index 899a3c7..fb73476 100644
 --- a/src/ui/pages.rs
 +++ b/src/ui/pages.rs
 @@ -7,6 +7,7 @@ use egui::{Align2, Color32, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
@@ -20387,7 +20388,7 @@ index 899a3c7..77160ce 100644
 +        });
 +        divider(ui);
 +        setting_row(ui, "Top fade thickness", Some("How thick Home's fade at the top lays, under the name that stays there when you scroll: thin lets the rows show through, thick hides them. Zero removes it."), |ui| {
-+            unit_slider(ui, &mut app.top_fade_pct, 0..=100, "Top fade thickness", "%");
++            unit_slider(ui, &mut app.top_fade_pct, 0..=100, "Top fade thickness", "");
 +        });
 +        divider(ui);
 +        setting_row(ui, "Scroll long titles on hover", Some("A song title that doesn't fit slides to show its end while the pointer rests on it."), |ui| {
@@ -20533,12 +20534,12 @@ index 899a3c7..77160ce 100644
 +        divider(ui);
 +        setting_row(ui, "Swipe to change song in the player", Some("In Now Playing, two fingers across the touchpad play the previous song (right) or the next one (left)."), |ui| {
 +            toggle(ui, &mut app.swipe_skip, "Swipe to change song in the player");
-+        });
-+        divider(ui);
-+        setting_row(ui, "Reverse the swipe direction", Some("For touchpads set to natural scrolling the other way round: right goes forward, left goes back."), |ui| {
-+            toggle(ui, &mut app.swipe_invert, "Reverse the swipe direction");
          });
          divider(ui);
++        setting_row(ui, "Reverse the swipe direction", Some("For touchpads set to natural scrolling the other way round: right goes forward, left goes back."), |ui| {
++            toggle(ui, &mut app.swipe_invert, "Reverse the swipe direction");
++        });
++        divider(ui);
 +        let mut cap_pick = None;
 +        setting_row(ui, "Frame rate limit", Some("The most frames a second the app draws. Screen refresh rate draws as fast as your display allows; 60 or 30 spares the CPU and GPU on a slow PC or battery. On a screen that isn't a multiple of the limit the real rate lands a little under it."), |ui| {
 +            let current = super::FPS_CAP_CHOICES.iter().find(|(s, _)| *s == app.fps_cap).map_or("Screen refresh rate", |(_, l)| *l);
@@ -20997,7 +20998,7 @@ index 899a3c7..77160ce 100644
      let text_h = title_g.size().y + desc_g.size().y + 3.0;
      let (rect, resp) = ui.allocate_exact_size(vec2(w, (text_h + 26.0).max(58.0)), Sense::click());
      let resp = named(resp, title).on_hover_cursor(egui::CursorIcon::PointingHand);
-@@ -4088,31 +5327,30 @@ pub(super) fn toggle_at(ui: &mut Ui, rect: Rect, on: bool, id: egui::Id, name: &
+@@ -4088,31 +5327,36 @@ pub(super) fn toggle_at(ui: &mut Ui, rect: Rect, on: bool, id: egui::Id, name: &
      let resp = ui.interact(rect, id, Sense::click());
      resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), on, name));
      let resp = resp.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -21025,20 +21026,31 @@ index 899a3c7..77160ce 100644
          ui.painter().galley(pos2(rect.right() - g.size().x, rect.center().y - g.size().y / 2.0), g, color);
      };
 -    label(ui, format!("{v} s"), 34.0, theme::semibold(13.0), theme::text());
-+    label(ui, format!("{v} {unit}"), 46.0, theme::semibold(13.0), theme::text());
-     ui.add_space(6.0);
+-    ui.add_space(6.0);
 -    label(ui, format!("{hi} s"), 26.0, theme::regular(12.0), theme::text_dim());
-+    label(ui, format!("{hi} {unit}"), 40.0, theme::regular(12.0), theme::text_dim());
++    // An empty unit means no numbers beside the slider, just the slider.
++    let numbers = !unit.is_empty();
++    if numbers {
++        label(ui, format!("{v} {unit}"), 46.0, theme::semibold(13.0), theme::text());
++        ui.add_space(6.0);
++        label(ui, format!("{hi} {unit}"), 40.0, theme::regular(12.0), theme::text_dim());
++    }
      let (rect, mut resp) = ui.allocate_exact_size(vec2(170.0, 26.0), Sense::click_and_drag());
 -    label(ui, format!("{lo} s"), 22.0, theme::regular(12.0), theme::text_dim());
 -    let track = Rect::from_center_size(rect.center(), vec2(rect.width() - 16.0, 4.0));
-+    label(ui, format!("{lo} {unit}"), 28.0, theme::regular(12.0), theme::text_dim());
++    if numbers {
++        label(ui, format!("{lo} {unit}"), 28.0, theme::regular(12.0), theme::text_dim());
++    }
 +    // A thick track with round ends, and room at both ends for half the wide glass knob.
 +    let track = Rect::from_center_size(rect.center(), vec2(rect.width() - 40.0, 8.0));
      let old = *v;
      if let Some(p) = resp.interact_pointer_pos()
          && (resp.dragged() || resp.clicked())
-@@ -4130,15 +5368,25 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
+@@ -4126,19 +5370,29 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
+     let value = *v;
+     resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), value as f64, name));
+     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+-    let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || resp.dragged(), 0.12);
      let accent = ui.ctx().data(|d| d.get_temp::<Color32>(egui::Id::unique("accent"))).unwrap_or(theme::RED);
      let t = (value - lo) as f32 / (hi - lo) as f32;
      let knob = pos2(egui::lerp(track.left()..=track.right(), t), track.center().y);
@@ -21046,15 +21058,16 @@ index 899a3c7..77160ce 100644
 -    ui.painter().rect_filled(Rect::from_min_max(track.min, pos2(knob.x, track.max.y)), 2.0, accent);
 -    ui.painter().circle_filled(knob + vec2(0.0, 1.0), 7.0 + h, theme::shade(0.25));
 -    ui.painter().circle_filled(knob, 7.0 + h, Color32::WHITE);
-+    let knob_size = vec2(36.0, 22.0) * (1.0 + 0.05 * h);
++    // The same pill as a switch's (26 points tall): white at rest, clear glass while held.
++    let press = widgets::pressed(ui.ctx(), &resp);
++    let rest = vec2(26.0 * 1.05, 22.0);
++    let held = vec2(26.0 * 1.55, 26.0 * 1.3);
++    let knob_size = rest + (held - rest) * press;
 +    ui.painter().rect_filled(track, 4.0, theme::glass(0.20));
-+    // The fill runs on under the glass, so the knob is tinted by it.
++    // The fill runs on a little under the pill, so it shows through when the pill clears.
 +    let fill = Rect::from_min_max(track.min, pos2((knob.x + knob_size.x * 0.15).min(track.right()).max(track.left()), track.max.y));
 +    ui.painter().rect_filled(fill, 4.0, accent);
-+    if fill.width() > 8.0 {
-+        ui.painter().rect_filled(Rect::from_min_size(fill.min + vec2(3.0, 1.0), vec2(fill.width() - 6.0, 2.0)), 1.0, Color32::from_white_alpha(46));
-+    }
-+    widgets::liquid_knob(ui.painter(), knob, knob_size, widgets::pressed(ui.ctx(), &resp), 1.0);
++    widgets::pill_knob(ui.painter(), Rect::from_center_size(knob, knob_size), press, 1.0);
      resp
  }
  
@@ -22965,10 +22978,10 @@ index 0000000..c1373b3
 +}
 diff --git a/src/ui/tabbar.rs b/src/ui/tabbar.rs
 new file mode 100644
-index 0000000..0af8bdc
+index 0000000..9d13057
 --- /dev/null
 +++ b/src/ui/tabbar.rs
-@@ -0,0 +1,831 @@
+@@ -0,0 +1,833 @@
 +//! The floating tab bar, after Mochy Music's Android navigation bar.
 +//!
 +//! A stadium of dark frosted glass hung above the player. One glyph per tab, outline
@@ -23029,7 +23042,9 @@ index 0000000..0af8bdc
 +    Tab { name: "Home", off: glyphs::HOME, on: glyphs::HOME_FILLED, size: 22.0 },
 +    Tab { name: "Search", off: glyphs::SEARCH, on: glyphs::SEARCH_FILLED, size: 22.0 },
 +    Tab { name: "Library", off: glyphs::LIBRARY, on: glyphs::LIBRARY_FILLED, size: 24.0 },
-+    Tab { name: "Settings", off: glyphs::SETTINGS, on: glyphs::SETTINGS_FILLED, size: 24.0 },
++    // The gear fills most of its canvas (84% by 92%, where the others fill about 62%), so it
++    // is drawn smaller: 16.5 makes it about as big on screen as the others.
++    Tab { name: "Settings", off: glyphs::SETTINGS, on: glyphs::SETTINGS_FILLED, size: 16.5 },
 +];
 +
 +/// The tab the page on screen belongs to. A page no tab owns (an album, an artist)
@@ -24533,7 +24548,7 @@ index 821455d..06177c3 100644
                  app.toast(format!("Finished copying {name} from Spotify"));
              }
 diff --git a/src/ui/widgets.rs b/src/ui/widgets.rs
-index f44bea1..d12f770 100644
+index f44bea1..ae4b620 100644
 --- a/src/ui/widgets.rs
 +++ b/src/ui/widgets.rs
 @@ -88,6 +88,43 @@ pub fn text_at(ui: &Ui, pos: Pos2, text: &str, font: egui::FontId, color: Color3
@@ -24580,7 +24595,7 @@ index f44bea1..d12f770 100644
  /// Single-line text whose artist names are links: underlined on hover, and a click
  /// opens the artist's page. Names without a channel id stay plain text.
  #[allow(clippy::too_many_arguments)]
-@@ -189,18 +226,264 @@ pub fn heart(ui: &Ui, center: Pos2, size: f32, fill: f32, outline: Color32, fill
+@@ -189,18 +226,212 @@ pub fn heart(ui: &Ui, center: Pos2, size: f32, fill: f32, outline: Color32, fill
      }
  }
  
@@ -24739,63 +24754,6 @@ index f44bea1..d12f770 100644
 +    1.0 + 0.1 * p
 +}
 +
-+/// A convex capsule (a rectangle with fully round short ends) filled with a vertical
-+/// gradient: `color_at(0.0)` at its top edge to `color_at(1.0)` at its bottom edge.
-+fn capsule_gradient(p: &egui::Painter, rect: Rect, color_at: impl Fn(f32) -> Color32) {
-+    const N: usize = 10;
-+    let r = rect.height() / 2.0;
-+    let cy = rect.center().y;
-+    let (left, right) = (rect.left() + r, rect.right() - r);
-+    let mut mesh = egui::Mesh::default();
-+    mesh.colored_vertex(rect.center(), color_at(0.5));
-+    let mut ring = |cx: f32, from: f32| {
-+        for k in 0..=N {
-+            let a = from + std::f32::consts::PI * k as f32 / N as f32;
-+            let at = pos2(cx + r * a.cos(), cy + r * a.sin());
-+            mesh.colored_vertex(at, color_at(((at.y - rect.top()) / rect.height()).clamp(0.0, 1.0)));
-+        }
-+    };
-+    ring(right, -std::f32::consts::FRAC_PI_2);
-+    ring(left, std::f32::consts::FRAC_PI_2);
-+    let n = mesh.vertices.len() as u32;
-+    for v in 1..n {
-+        mesh.add_triangle(0, v, if v + 1 < n { v + 1 } else { 1 });
-+    }
-+    p.add(egui::Shape::mesh(mesh));
-+}
-+
-+/// A liquid-glass slider knob: a wide clear capsule, so the track and its fill show through
-+/// it, with a soft shadow, a bright rim, light gathering along its top edge and a faint
-+/// diagonal sheen. Pressed, it swells and clears a little more, as if lifting off the page.
-+/// (No real refraction: egui can't blur or bend what's behind a shape, so the glass is
-+/// layers of translucent white.) `size` is its resting width and height; `fade` dims it
-+/// with a disabled row.
-+pub fn liquid_knob(p: &egui::Painter, c: Pos2, size: Vec2, press: f32, fade: f32) {
-+    let press = press.clamp(0.0, 1.0);
-+    let light = theme::light();
-+    let rect = Rect::from_center_size(c, size * (1.0 + 0.14 * press));
-+    let r = rect.height() / 2.0;
-+    // The shadow: three widening, fainter copies, a little lower than the knob.
-+    for (spread, a) in [(5.0, 0.04), (3.0, 0.06), (1.5, 0.08)] {
-+        let a = a * fade * if light { 1.3 } else { 1.0 };
-+        p.rect_filled(rect.expand(spread * 0.5).translate(vec2(0.0, 3.0 + 2.0 * press)), r + spread * 0.5, theme::shade(a));
-+    }
-+    // The glass: lighter along the top, clearer below.
-+    let (top, bottom) = (0.40 - 0.12 * press, 0.10 - 0.04 * press);
-+    let white = if light { Color32::WHITE } else { Color32::from_rgb(235, 240, 255) };
-+    capsule_gradient(p, rect, |t| theme::with_alpha(white, fade * (top + (bottom - top) * t)));
-+    // The sheen: a slanted streak across the middle, inside the straight part of the capsule.
-+    let (cx, cy, h) = (rect.center().x, rect.center().y, rect.height());
-+    let streak = vec![pos2(cx - 6.0, cy + h * 0.30), pos2(cx + 1.0, cy + h * 0.30), pos2(cx + 7.0, cy - h * 0.30), pos2(cx, cy - h * 0.30)];
-+    p.add(egui::Shape::convex_polygon(streak, theme::with_alpha(Color32::WHITE, 0.20 * fade), egui::Stroke::NONE));
-+    // The rim: bright on the dark theme, a thin grey line on the light one.
-+    let rim = if light { Color32::from_black_alpha(60) } else { Color32::from_white_alpha(150) };
-+    p.rect_stroke(rect, r, egui::Stroke::new(1.0, theme::with_alpha(rim, fade)), egui::StrokeKind::Inside);
-+    // Light caught on the inside of the top edge.
-+    let lip = Rect::from_min_max(pos2(rect.left() + r * 0.7, rect.top() + 1.5), pos2(rect.right() - r * 0.7, rect.top() + 2.5));
-+    p.rect_filled(lip, 0.5, theme::with_alpha(Color32::WHITE, 0.5 * fade));
-+}
-+
 +/// A slider's knob: a white dot that swells into a clear lens while held.
 +pub fn glass_knob(p: &egui::Painter, c: Pos2, radius: f32, press: f32, fade: f32) {
 +    let r = radius * (1.0 + 0.6 * press);
@@ -24817,8 +24775,13 @@ index f44bea1..d12f770 100644
 +    let drawn = (t.clamp(0.0, 1.0) * std::f32::consts::PI).sin() * h * 0.45;
 +    let size = rest + (vec2(h * 1.55, h * 1.3) - rest) * press + vec2(drawn, -drawn * 0.18);
 +    let x = egui::lerp(track.left() + 2.0 + rest.x / 2.0..=track.right() - 2.0 - rest.x / 2.0, t);
-+    let knob = Rect::from_center_size(pos2(x, track.center().y), size);
-+    let r = size.y / 2.0;
++    pill_knob(p, Rect::from_center_size(pos2(x, track.center().y), size), press, fade);
++}
++
++/// The pill a switch and a slider ride on: solid white with a soft shadow at rest; pressed,
++/// it clears to a faint glass with a white rim and a glint along its top, and the shadow goes.
++pub fn pill_knob(p: &egui::Painter, knob: Rect, press: f32, fade: f32) {
++    let r = knob.height() / 2.0;
 +    let press = press.clamp(0.0, 1.0);
 +    p.rect_filled(knob.translate(vec2(0.0, 1.0)), r, theme::shade(0.22 * fade * (1.0 - press)));
 +    p.rect_filled(knob, r, theme::with_alpha(Color32::WHITE, fade * (1.0 - 0.84 * press)));
@@ -24850,7 +24813,7 @@ index f44bea1..d12f770 100644
      resp
  }
  
-@@ -227,6 +510,7 @@ enum Mark {
+@@ -227,6 +458,7 @@ enum Mark {
  }
  
  fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height: f32) -> Response {
@@ -24858,7 +24821,7 @@ index f44bea1..d12f770 100644
      let s = height / 38.0;
      // Laid out once; the colour is given when it's painted.
      let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(14.0 * s), Color32::PLACEHOLDER);
-@@ -239,8 +523,14 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -239,8 +471,14 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
      } else {
          (theme::glass(0.10 + 0.08 * h), theme::text())
      };
@@ -24875,7 +24838,7 @@ index f44bea1..d12f770 100644
      let mut x = r.left() + 18.0 * s;
      if let Some(mark) = mark {
          // Sized by ink, not by box: Apple's triangle fills more of its square than the
-@@ -257,6 +547,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
+@@ -257,6 +495,7 @@ fn pill_mark(ui: &mut Ui, label: &str, mark: Option<Mark>, primary: bool, height
  
  /// Selectable chip (home moods, library tabs).
  pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
@@ -24883,7 +24846,7 @@ index f44bea1..d12f770 100644
      let text = ui.painter().layout_no_wrap(label.to_owned(), theme::semibold(13.5), Color32::PLACEHOLDER);
      let (rect, resp) = ui.allocate_exact_size(vec2(text.size().x + 28.0, 34.0), Sense::click());
      let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
-@@ -274,7 +565,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
+@@ -274,7 +513,11 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
      };
      let off_fill = if style == ChipStyle::Outline { theme::glass(0.04 * h) } else { theme::glass(0.09 + 0.06 * h) };
      let fill = theme::lerp_color(off_fill, on_fill, s);
@@ -24896,7 +24859,7 @@ index f44bea1..d12f770 100644
      if style == ChipStyle::Outline {
          ui.painter().rect_stroke(rect, radius, egui::Stroke::new(1.0, theme::glass(0.3 * (1.0 - s))), egui::StrokeKind::Inside);
      }
-@@ -371,6 +666,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
+@@ -371,6 +614,39 @@ pub fn paint_cover_px(ui: &Ui, rect: Rect, thumbs: &[Thumb], radius: f32, zoom:
      paint_remote(ui, &url, rect, radius, uv, Color32::WHITE);
  }
  
@@ -24936,7 +24899,7 @@ index f44bea1..d12f770 100644
  /// Paint the cover cropped to fill `rect` (any aspect), tinted, for full-bleed backdrops.
  pub fn paint_cover_fill(ui: &Ui, rect: Rect, thumbs: &[Thumb], tint: Color32) {
      let ppp = ui.ctx().pixels_per_point();
-@@ -604,6 +932,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
+@@ -604,6 +880,19 @@ pub fn card(ui: &mut Ui, c: &Card, width: f32, liked: bool, acts: &mut Vec<Actio
  /// [`card`] at a shape other than the square sleeve. Motion only plays on a square
  /// tile: a sleeve is cut from square art.
  pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool, acts: &mut Vec<Action>, sprite: Option<&MotionSprite>) {
@@ -24956,7 +24919,7 @@ index f44bea1..d12f770 100644
      let art_h = width * shape.aspect();
      let (rect, resp) = ui.allocate_exact_size(vec2(width, shape.height(width)), Sense::click());
      if !ui.is_rect_visible(rect) {
-@@ -614,7 +955,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -614,7 +903,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      // card must stay "hovered" while the pointer is on it or the button would vanish.
      // Its own menu holding the tile open, the way the site keeps the mark lit while its
      // menu is up.
@@ -24965,7 +24928,7 @@ index f44bea1..d12f770 100644
      let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.contains_pointer() || menu_up, 0.22);
      let img = Rect::from_min_size(rect.min, vec2(width, art_h));
      let radius = if c.round {
-@@ -623,9 +964,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -623,9 +912,9 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          theme::card_radius().min(art_h / 2.0).min(width / 2.0)
      };
      if shape == Shape::Square {
@@ -24977,7 +24940,7 @@ index f44bea1..d12f770 100644
      }
      // The motion sleeve plays over the still, under the hover shade and play button.
      if let Some(s) = sprite {
-@@ -646,33 +987,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -646,33 +935,49 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
      let rise = 6.0 * (1.0 - h);
      let poster = shape == Shape::Poster;
      let edge = inset + disc / 2.0;
@@ -25037,7 +25000,7 @@ index f44bea1..d12f770 100644
          }
      }
      let tcolor = theme::text();
-@@ -692,11 +1049,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -692,11 +997,12 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
          linked_text(ui, pos2(rect.left(), sub_y), &c.subtitle, &c.links, theme::regular(13.0), theme::text_dim(), width, acts);
      }
      // The site carries no options mark in the caption: the one over the artwork is the menu.
@@ -25054,7 +25017,7 @@ index f44bea1..d12f770 100644
  
      if play_hit {
          match &c.target {
-@@ -704,7 +1062,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
+@@ -704,7 +1010,7 @@ pub fn card_shape(ui: &mut Ui, c: &Card, width: f32, shape: Shape, liked: bool,
              Target::Song(t) => acts.push(Action::Radio(t.clone())),
              t => acts.push(Action::PlayCollection(t.clone(), false)),
          }
@@ -25063,7 +25026,7 @@ index f44bea1..d12f770 100644
          acts.push(Action::Open(c.target.clone()));
      }
  }
-@@ -724,6 +1082,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -724,6 +1030,26 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
              if menu_action(ui, None, "Open") {
                  acts.push(Action::Open(t.clone()));
              }
@@ -25090,7 +25053,7 @@ index f44bea1..d12f770 100644
              ui.separator();
              if menu_action(ui, None, "Copy link") {
                  acts.push(Action::Share(t.clone()));
-@@ -736,6 +1114,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
+@@ -736,6 +1062,11 @@ pub(crate) fn card_menu_contents(ui: &mut Ui, c: &Card, liked: bool, acts: &mut
  pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Response {
      let response = named(ui.interact(rect, id, Sense::click()), label)
          .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -25102,7 +25065,7 @@ index f44bea1..d12f770 100644
      if response.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
          ui.painter().rect_filled(rect, 7.0, theme::glass(0.16));
      }
-@@ -745,10 +1128,23 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
+@@ -745,10 +1076,23 @@ pub fn more_button(ui: &mut Ui, rect: Rect, id: egui::Id, label: &str) -> Respon
  }
  
  fn menu_row(ui: &mut Ui, label: &str, draw: impl FnOnce(&Ui, Pos2, Color32)) -> bool {
@@ -25127,7 +25090,7 @@ index f44bea1..d12f770 100644
      }
      let color = if response.hovered() { theme::text() } else { theme::text_dim() };
      draw(ui, pos2(rect.right() - 19.0, rect.center().y), color);
-@@ -857,14 +1253,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
+@@ -857,14 +1201,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
          (false, false) => (egui::RectAlign::TOP_START, above),
          (false, true) => (egui::RectAlign::TOP_END, above),
      };
@@ -25165,7 +25128,7 @@ index f44bea1..d12f770 100644
  pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<&(String, Option<String>)>, queue_move: Option<(usize, bool, bool)>, acts: &mut Vec<Action>) {
      ui.set_width(MENU_W);
      ui.add_space(3.0);
-@@ -1201,7 +1618,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
+@@ -1201,7 +1566,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
          (sub, _) => sub,
      };
      let title_y = if sub.is_some() { cy - 18.0 } else { cy - 9.0 };

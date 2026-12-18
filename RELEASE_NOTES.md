@@ -1,6 +1,10 @@
-## Liquid glass sliders
+## Sidebar icons
 
-- The sliders in Settings (crossfade length, top fade thickness) now look like liquid glass: a thick track with round ends, and a wide clear capsule for a knob. The track's fill shows through the knob, which has a soft shadow, a bright rim, light along its top edge and a faint slanted sheen. Pressed, it swells and clears a little more.
+- The Settings icon in the sidebar was bigger than the others. It is the same size as the rest now.
+
+## Sliders like the switches
+
+- The sliders in Settings (crossfade length, top fade thickness) now ride on the same pill as the switches: solid white with a soft shadow at rest, and while you hold it, it swells and clears to glass with a white rim, exactly like a switch being pressed. The track is thicker, with round ends.
 - The equalizer's vertical sliders and the player's progress and volume sliders keep their round knobs for now.
 
 ## Clicks reach what is around the player bar
@@ -20,7 +24,7 @@
 ## Edge fades are an option
 
 - New option in Settings, Appearance: "Edge fades", off by default. Off, pages carry on to the edges when they scroll. On, the soft fades come back: at the bottom of every page, at the top of Library, Downloads, Local and Transfer, and under the search box and under Settings' title.
-- Home's fade at the top, under the name that stays there once you scroll, is always there, on or off. It dies away smoothly, with no visible line where it starts or ends, and a new slider in Settings, Appearance, "Top fade thickness" sets how thick it lays, from thin (the rows show through) to thick; zero removes it.
+- Home's fade at the top, under the name that stays there once you scroll, is always there, on or off. It is thickest at the very top edge and thins out gradually all the way down, with no solid band and no visible line where it starts or ends. A slider in Settings, Appearance, "Top fade thickness" sets how thick it lays, from thin (the rows show through) to thick; zero removes it.
 - The name that stays on Home has a soft glow too.
 - The profile button sits a little lower, so it no longer crowds the window buttons at the top right.
 
