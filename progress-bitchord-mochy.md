@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58ea)
+Terakhir diperbarui: 14 Des 2026 (sesi 58ed)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1666,4 +1666,26 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Alur pasang tidak berubah dari 58dz: `update_announced = Some(versi)`, `restart_when_ready = true`, `updater.install_version(versi)`; kini boleh versi yang lebih baru juga. Komentar `install_version` di `update.rs` disesuaikan ("older or newer"). Jangkauan: hanya 8 rilis terakhir (`HISTORY_LEN`), rilis lebih tua tidak terdaftar.
 - [x] `RELEASE_NOTES.md` bagian hidden card ditulis ulang. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil dan belum dicoba (sandbox tanpa cargo dan jaringan GitHub). Cek: label "current/newer/older" tidak bertabrakan dengan tombol di kanan pada kartu selebar 620; versi yang dipakai tidak bisa dipilih; pindah ke versi lebih baru dan lebih lama sama-sama menyelesaikan unduh dan restart. Jika rilis yang diinginkan lebih tua dari 8 terakhir, naikkan `HISTORY_LEN` di `update.rs` (juga memanjangkan riwayat versi di Settings).
+
+## Sesi 58eb (tombol R: roll acak)
+- Permintaan user: keybind baru R. Ditekan di carousel Home atau di Search = roll di situ; di tempat lain muncul kartu berisi roll seperti roll musik.
+- [x] `keys.rs`: `Cmd::Roll` (id `roll`, label "Random play", default R tanpa modifier, `Guard::NotTyping` supaya mengetik "r" di kotak tidak memicunya). Muncul otomatis di Settings > Keyboard shortcuts (bisa diganti) dan di kartu bantuan `?` (`help.rs`: grup "Playback"; tes "setiap perintah ada di tepat satu grup" tetap lulus). i18n: "Random play", "Press R to roll again, Esc to close.", "Not enough songs to roll yet. Play or like some music first." (Indonesia ada).
+- [x] `actions.rs::shortcuts`: arm `keys::Cmd::Roll if !strip => gacha::roll_key`. Saat kartu roll terbuka (`gacha::card_open`) pintasan lain menunggu (seperti kartu bantuan), jadi Esc hanya menutup kartu.
+- [x] `gacha.rs`: `take_flag` (bendera satu frame di data egui), `roll_pill` dan `roll_line` (tombol dadu dan baris lagu, dipakai bersama oleh Search dan kartu), `roll_key`: di Home dengan carousel terlihat (`page-scroll-y` <= 220 dan now playing tertutup) memasang bendera `roll-ask-home`; di Search memasang `roll-ask-search`; selain itu membuka kartu (`roll-card` = waktu buka, `roll-card-new`). `roll_card`: `egui::Modal` kaca OLED seperti kartu bantuan, 440 px, berisi judul, reel `paint` 380x230 tanpa latar, tombol roll dan baris lagu; roll otomatis saat dibuka, R atau tombol me-roll lagi, `step` menjalankan tik, lonceng, dan memutar lagu; menutup bila Esc, klik di luar, atau draw selesai dan hilang (`LINGER` 6 dtk). Bila lagu kurang dari `FEWEST` kartu hanya menampilkan pesan.
+- [x] `hero.rs::show`: bendera `roll-ask-home` dipakai setelah `let mut jump`: pindah ke slide Random (lewat mekanisme `jump` yang ada, jadi dengan dissolve biasa) dan memanggil `roll`/`preload`. `search_roll` memakai `roll-ask-search`. `pages.rs::page` menyimpan `page-scroll-y` tiap frame. `mod.rs` memanggil `gacha::roll_card` setelah `hasan::show`.
+- [x] `RELEASE_NOTES.md` diperbarui. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil dan belum dicoba (sandbox tanpa cargo). Cek: R di Home bagian atas pindah ke slide Random dan roll; R di Home yang di-scroll turun, di Library, Settings, dan di dalam Now playing membuka kartu; R di Search me-roll di tempat; R saat mengetik di kolom search tidak melakukan apa-apa; kartu menutup dengan Esc dan klik luar; Esc tidak menutup Now playing di belakangnya; ikon kartu tidak bocor antar frame; baris "Random play" muncul di daftar pintasan.
+
+## Sesi 58ec (hidden card tidak disebut di RELEASE_NOTES)
+- Aturan dari user: perubahan di hidden card (`hasan.rs`, dibuka dengan tujuh ketukan di logo) tidak boleh ditulis di `RELEASE_NOTES.md`; cukup dicatat di file progress ini.
+- [x] Bagian "Choose your version from the hidden card" dihapus dari `RELEASE_NOTES.md` (fitur "Choose version" dari sesi 58dz dan 58ea tetap ada di kode). Tidak ada perubahan kode; `seven.patch` sama seperti sesi 58eb.
+- Untuk sesi berikutnya: jangan menambah catatan rilis untuk apa pun yang hanya ada di hidden card.
+
+## Sesi 58ed (default instalasi baru)
+- Permintaan user: untuk orang yang baru mengunduh, Outline umum = No outline, dynamic island = Default, dan Edge fades hidup.
+- [x] `mod.rs`: `outline_style` default 3 ("No outline"; dulu 1 = Specular 26) bila tidak ada nilai tersimpan; urutan `get("outline_style").or_else(get("island_specular"))` tetap, jadi yang pernah memilih tidak berubah. `edge_fades` default hidup (`get("edge_fades").is_none_or(|v| v == "1")`; dulu mati). Komentar field disesuaikan.
+- Sudah begitu dari awal, tidak diubah: outline dynamic island sendiri `island_outline` default 0 ("Default") dan `island_follow_outline` default mati (tidak mengikuti outline umum), jadi pada instalasi baru island memakai "Default" walau outline umum "No outline".
+- Catatan: pengguna lama yang sudah menyimpan `edge_fades = 0` atau `outline_style` tetap pada pilihan mereka.
+- [x] `RELEASE_NOTES.md`: kalimat "off by default" untuk Edge fades diganti "on by default" dan bagian "New install defaults" ditambah. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek pada instalasi baru (tanpa data tersimpan): Settings > Appearance > Outline = No outline, Dynamic island outline = Default dengan "Follow the general outline" mati, dan Edge fades menyala.
 

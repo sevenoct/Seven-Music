@@ -1,7 +1,10 @@
-## Choose your version from the hidden card
+## New install defaults
 
-- The hidden card has a new button, "Choose version". It lists the latest releases with the one you run marked, newer and older alike. Press one twice and Seven downloads it and restarts to install it over this one, so you can move between versions from there. Your settings stay.
-- It works in the installed or portable copy, the same as updates do. The usual update box will offer the newest version again later; choose Later to stay where you are.
+- A new install starts with Outline set to "No outline", the dynamic island keeping its own "Default" outline, and Edge fades on. Settings you already chose are not touched.
+
+## R rolls a random song
+
+- New shortcut: R (it can be changed in Settings, Keyboard shortcuts, under "Random play"). On Home with the carousel in view it jumps to the random plays slide and rolls; on Search it rolls there. On any other page, or with Home scrolled down, a card opens with the same draw: the sleeves float past, it ticks and chimes, and the song it lands on plays. Press R again or the button to roll again, and Esc or a click outside closes the card, which also leaves by itself a few seconds after the song starts.
 
 ## Sidebar icons
 
@@ -28,7 +31,7 @@
 
 ## Edge fades are an option
 
-- New option in Settings, Appearance: "Edge fades", off by default. Off, pages carry on to the edges when they scroll. On, the soft fades come back: at the bottom of every page, at the top of Library, Downloads, Local and Transfer, and under the search box and under Settings' title.
+- New option in Settings, Appearance: "Edge fades", on by default. Off, pages carry on to the edges when they scroll. On, the soft fades are there: at the bottom of every page, at the top of Library, Downloads, Local and Transfer, and under the search box and under Settings' title.
 - Home's fade at the top, under the name that stays there once you scroll, is always there, on or off. It is thickest at the very top edge and thins out gradually all the way down, with no solid band and no visible line where it starts or ends. A slider in Settings, Appearance, "Top fade thickness" sets how thick it lays, from thin (the rows show through) to thick; zero removes it.
 - The name that stays on Home has a soft glow too.
 - The profile button sits a little lower, so it no longer crowds the window buttons at the top right.
