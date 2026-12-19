@@ -12800,7 +12800,7 @@ index 0000000..668b5f6
 +        _ => None,
 +    };
 +    match here {
-+        Some(name) => ctx.data_mut(|d| d.insert_temp(egui::Id::new(name), true)),
++        Some(name) => ctx.data_mut(|d| { d.insert_temp(egui::Id::new(name), true); }),
 +        None => {
 +            let now = ctx.input(|i| i.time);
 +            ctx.data_mut(|d| {
