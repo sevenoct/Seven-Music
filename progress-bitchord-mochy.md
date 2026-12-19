@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 19 Des 2026 (sesi 58ef)
+Terakhir diperbarui: 19 Des 2026 (sesi 58eh)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1699,3 +1699,21 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] `mod.rs`: `outline_style` fallback `map_or(1, ...)` (dulu 3). Urutan `get("outline_style").or_else(get("island_specular"))` tidak berubah, jadi yang sudah punya nilai tersimpan tidak berubah. Jumlah baris patch sama.
 - [x] `RELEASE_NOTES.md`, bagian "New install defaults": "No outline" diganti "Specular 26". `build.yml` tidak berubah.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek pada instalasi baru: Settings > Appearance > Outline = Specular 26.
+
+## Sesi 58eg (Up next di Clock mode)
+- Permintaan user (19 Des 2026): Clock mode bisa menampilkan Up next seperti maximize player, lewat tombol Q atau tombol baru di sisi kiri tombol Prev yang ikut memudar; sistem munculnya disamakan dengan maximize player, tanpa kode ganda.
+- Catatan: kode panel Up next maximize player ada di kode dasar BitChord (tidak terlihat di patch), jadi Clock mode memanggil `shell::queue_list(app, ui, "clock", false)` (daftar yang sama) dengan label "UP NEXT" sendiri, bukan menyalin isinya. Status dipakai bersama lewat `app.np_tab == NpTab::UpNext` (Q di `actions.rs` sudah men-toggle itu saat player terbuka, tidak diubah), jadi tab yang sama terbuka juga di maximize player.
+- [x] `nowplaying.rs::clock_body`: `queue_on = wide && np_tab == UpNext`; `split = wide && (queue_on || lirik aktif)`; `qa` (anim 0.4 dtk) menukar kolom kanan: lirik memudar `ml = m*(1-qa)`, daftar queue memudar `qv = qa*m` di rect yang sama (`words`). Baris "UP NEXT <judul>" kanan bawah memudar dengan `m*(1-qa)` saat daftar terbuka. Tombol list (tiga baris + titik) di `tcx - step - 78k`, simetris dengan tombol lirik, hanya `wide`, warna/kilau/`calm` sama dengan tombol lirik; klik = toggle `np_tab` UpNext <-> Art.
+- [x] Tombol lirik dan `actions.rs` Cmd::Lyrics di Clock mode: bila Up next sedang tampil, L / tombol lirik menutupnya (`np_tab = Art`) dan menyalakan `clock_lyrics`, bukan menyembunyikan lirik.
+- [x] Header hunk diperbarui (dihitung ulang otomatis, diuji identik pada patch sebelumnya); `git apply --stat` bersih. `build.yml` tidak berubah. `RELEASE_NOTES.md`: bagian "Up next in Clock mode".
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: Q di Clock mode membuka daftar di kolom kanan (layout jadi split bila tadinya centered), Q lagi menutup; tombol list di kiri Prev ikut memudar dan menyala saat terbuka; klik baris melompat ke lagu; di jendela sempit (< 760 px) tombol dan daftar tidak muncul; kembali ke maximize player membuka tab Up next yang sama.
+
+## Sesi 58eh (roll acak di dynamic island)
+- Permintaan user (19 Des 2026): di dynamic island bisa tekan R / roll musik; selama roll semua tampilan island kosong dan hanya tampilan roll seperti biasa.
+- Keputusan: island tidak pernah fokus (WS_EX_NOACTIVATE), jadi R dibaca dengan `GetAsyncKeyState(0x52)` di thread island (deteksi tepi), hanya saat kartu terbuka, kursor di atas island, tanpa Ctrl/Alt/Win, bukan saat menu/roll. Plus tombol dadu di kartu (zona `roll` di `CARD.0 - 96`, bar volume dipendekkan ke `CARD.0 - 126`). R di island tetap R (tidak mengikuti pintasan yang diubah di Settings).
+- [x] `island.rs`: `Cmd::Roll`; `Sleeve` (judul, artis, `cover` diisi belakangan lewat `set_cover`) dan `Roll { sleeves, from, to, started, spin, played }` di `State.roll`. Island menggerakkan reel sendiri dari waktu (`roll_pos`, easing sama dengan `Reel::pos`), jadi mulus walau jendela utama tersembunyi. `Anim`: `roll_t`, `roll_last` (dipertahankan selama memudar), `roll_warmed`, `r_was`.
+- [x] Tampilan roll: `roll_t` menutup isi kartu (`card_a`, sampul pill/kartu, daftar, lirik jadi 0), tinggi kartu ke `ROLL_H` (132), kontrol tidak bisa diklik saat roll (`Hit::None`), kartu dipaksa terbuka. Reel: sampul 64 pt bergeser (jarak 80 pt, mengecil/memudar menjauhi tengah), judul dan artis sleeve terdekat di bawah (marquee-fade bila terlalu panjang), cincin `arc` membuka dari sleeve tengah selama 1,2 dtk setelah lagu mulai.
+- [x] `dynamic_island.rs`: `island_roll_start` (muat `gacha::load`, `gacha::roll`, ambil sampul tiap lagu unik lewat `gacha::art_url`, simpan sleeves di data egui) dan `island_roll_tick` (`gacha::step` = tik, lonceng, `Action::Play`; `request_repaint_after(30 ms)`; roll berakhir 1,6 dtk setelah lagu mulai, `ISLAND_ROLL_AFTER`). Reel yang sama dengan carousel Home (`home-gacha`), jadi hasil terlihat juga di sana.
+- [x] `gacha.rs`: `SPIN` dibuat `pub`, ditambah `Reel::sleeves()` dan `Reel::timing(now)`. Tidak ada logika roll yang diduplikasi.
+- Catatan: bila island hilang di tengah roll (Seven dibawa ke depan), roll berhenti tanpa lagu baru (aturan lama `load`). Kurang dari 4 lagu dikenal = tidak ada roll.
+- [ ] Belum dikompil (sandbox tanpa cargo); header hunk dihitung ulang, kurung seimbang. Cek: dadu dan R memulai roll; kartu hanya berisi reel, sampul muncul saat terunduh; tik dan lonceng terdengar; lagu terpilih main, cincin muncul, lalu island kembali dengan lagu baru; R saat mengetik di aplikasi lain dengan kursor jauh dari island tidak berefek.

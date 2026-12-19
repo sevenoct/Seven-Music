@@ -1,3 +1,11 @@
+## Random plays on the dynamic island
+
+- The open dynamic island has a dice button now, and R does the same while the pointer is on it. The card clears and shows only the reel: the sleeves glide past and slow to a stop on one, a ring opens out of it, and its song starts. Then the island goes back to the usual view, showing the new song.
+
+## Up next in Clock mode
+
+- Clock mode can show Up next now, the same list the player has. Press Q, or use the new list button to the left of Previous. The list takes the place of the lyrics, and the lyrics button, or L, brings them back. The button fades away with the other controls when the pointer rests, and the "Up next" line at the bottom right gives way to the list while it is open.
+
 ## New install defaults
 
 - A new install starts with Outline set to "Specular 26", the dynamic island keeping its own "Default" outline, and Edge fades on. Settings you already chose are not touched.
