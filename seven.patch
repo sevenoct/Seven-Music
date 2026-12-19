@@ -7697,7 +7697,7 @@ new file mode 100644
 index 0000000..cd39c42
 --- /dev/null
 +++ b/src/i18n.rs
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,403 @@
 +//! The app's language. UI text stays English in the code; the drawing helpers pass it
 +//! through `t`, which swaps in Indonesian. Text without an entry stays English.
 +
@@ -7898,6 +7898,7 @@ index 0000000..cd39c42
 +    ("General outline", "Garis tepi umum"),
 +    ("Output device", "Perangkat keluaran"),
 +    ("Output", "Keluaran"),
++    ("Gacha music", "Gacha musik"),
 +    ("Reverse the swipe direction", "Balik arah geser"),
 +    ("Save a log", "Simpan log"),
 +    ("Log files", "Berkas log"),
@@ -8105,7 +8106,7 @@ new file mode 100644
 index 0000000..2782054
 --- /dev/null
 +++ b/src/island.rs
-@@ -0,0 +1,1915 @@
+@@ -0,0 +1,1904 @@
 +//! The dynamic island: a small pill at the top of the screen that shows what is playing
 +//! while Seven is minimized or in the tray, and grows into the player's controls under the
 +//! pointer. It is a window of its own, drawn here with the app's fonts, so it keeps working
@@ -8267,7 +8268,7 @@ index 0000000..2782054
 +    Volume(f32),
 +    /// Mute, or bring the volume back to what it was before the mute.
 +    Mute,
-+    /// Draw a random song (the dice on the card, or R with the pointer on the island).
++    /// Draw a random song ("Gacha music" in the island's menu, or R with the pointer on the island).
 +    Roll,
 +    /// Switch the lyrics on or off.
 +    Lyrics,
@@ -9018,8 +9019,6 @@ index 0000000..2782054
 +        next: (f32, f32),
 +        lyr: (f32, f32),
 +        list: (f32, f32),
-+        /// The dice: a random song.
-+        roll: (f32, f32),
 +        /// The three dots under the next button.
 +        more: (f32, f32),
 +        /// The speaker mark beside the volume line.
@@ -9042,11 +9041,10 @@ index 0000000..2782054
 +            next: at(CARD.0 - 28.0, 30.0),
 +            lyr: at(CARD.0 - 62.0, vy),
 +            list: at(CARD.0 - 28.0, vy),
-+            roll: at(CARD.0 - 96.0, vy),
 +            more: at(CARD.0 - 28.0, 62.0),
 +            spk: at(18.0, vy),
 +            seek: (ox + 52.0 * p, ox + (CARD.0 - 52.0) * p, oy + (90.0 + extra) * p),
-+            vol: (ox + 52.0 * p, ox + (CARD.0 - 126.0) * p, oy + vy * p),
++            vol: (ox + 52.0 * p, ox + (CARD.0 - 92.0) * p, oy + vy * p),
 +            rows_y: oy + (CARD.1 + extra) * p,
 +        }
 +    }
@@ -9059,7 +9057,6 @@ index 0000000..2782054
 +        Next,
 +        Lyrics,
 +        List,
-+        Roll,
 +        More,
 +        Speaker,
 +        Row(usize),
@@ -9074,7 +9071,7 @@ index 0000000..2782054
 +        }
 +        let p = g.ppp;
 +        if card {
-+            for (c, h) in [(z.prev, Hit::Prev), (z.play, Hit::Play), (z.next, Hit::Next), (z.lyr, Hit::Lyrics), (z.list, Hit::List), (z.roll, Hit::Roll), (z.more, Hit::More), (z.spk, Hit::Speaker)] {
++            for (c, h) in [(z.prev, Hit::Prev), (z.play, Hit::Play), (z.next, Hit::Next), (z.lyr, Hit::Lyrics), (z.list, Hit::List), (z.more, Hit::More), (z.spk, Hit::Speaker)] {
 +                if (mx - c.0).hypot(my - c.1) <= (if h == Hit::More { 13.0 } else { 16.0 }) * p {
 +                    return h;
 +                }
@@ -9527,7 +9524,7 @@ index 0000000..2782054
 +            }
 +            let card = an.expand > 0.55;
 +            let at = if noticing || on_menu || rolling { Hit::None } else { hit(&g, &z, mx, my, card, rows) };
-+            // R with the pointer on the open card draws a random song, as the dice does. The island
++            // R with the pointer on the open card draws a random song, as the menu's Gacha music does. The island
 +            // never takes the keyboard's focus, so the key is read from the keyboard itself.
 +            let r_down = unsafe { GetAsyncKeyState(0x52) as u16 & 0x8000 != 0 };
 +            let modified = unsafe { [0x11, 0x12, 0x5B, 0x5C].iter().any(|k| GetAsyncKeyState(*k) as u16 & 0x8000 != 0) };
@@ -9617,7 +9614,6 @@ index 0000000..2782054
 +                        Hit::Next => send(&shared, Cmd::Next),
 +                        Hit::Play => send(&shared, Cmd::Toggle),
 +                        Hit::Lyrics => send(&shared, Cmd::Lyrics),
-+                        Hit::Roll => send(&shared, Cmd::Roll),
 +                        Hit::Speaker => {
 +                            // Show the muted speaker at once; coming back, the app's own volume says how loud.
 +                            if st.volume > 0.001 {
@@ -9881,12 +9877,6 @@ index 0000000..2782054
 +                canvas.poly(&[[lx - 4.0 * p, ly + 4.0 * p], [lx + 1.0 * p, ly + 4.0 * p], [lx - 4.0 * p, ly + 8.5 * p]], white, a, body);
 +                for (dy, w) in [(-4.0f32, 9.0f32), (0.0, 6.0)] {
 +                    canvas.rrect(lx - 4.5 * p, ly + dy * p, w * p, 1.6 * p, 0.8 * p, [0.0; 3], card_a, body);
-+                }
-+                // The dice: a random song.
-+                let (rx, ry) = z.roll;
-+                canvas.rrect(rx - 7.5 * p, ry - 7.5 * p, 15.0 * p, 15.0 * p, 3.8 * p, white, lit(Hit::Roll), body);
-+                for (dx, dy) in [(-3.6f32, -3.6f32), (3.6, -3.6), (0.0, 0.0), (-3.6, 3.6), (3.6, 3.6)] {
-+                    canvas.rrect(rx + (dx - 1.25) * p, ry + (dy - 1.25) * p, 2.5 * p, 2.5 * p, 1.25 * p, [0.0; 3], card_a, body);
 +                }
 +                let (qx, qy) = z.list;
 +                for dy in [-5.0f32, 0.0, 5.0] {
@@ -11339,7 +11329,7 @@ index f869295..7890ea6 100644
          let hits = keys::pressed(ctx, &self.keys);
          // The mouse's back and forward buttons: no keyboard binding covers them.
          let (mb, mf) = ctx.input(|i| (i.pointer.button_pressed(egui::PointerButton::Extra1), i.pointer.button_pressed(egui::PointerButton::Extra2)));
-@@ -370,8 +439,32 @@ impl App {
+@@ -370,8 +439,31 @@ impl App {
                      self.audio.set_volume(v);
                  }
                  keys::Cmd::Mute => shell::toggle_mute(self, ctx),
@@ -11353,7 +11343,6 @@ index f869295..7890ea6 100644
 +                    if self.fullscreen {
 +                        self.set_fullscreen(ctx, false);
 +                    }
-+                    self.clock_mode = false;
 +                    // The player covers the pages, so it steps aside for the search.
 +                    self.np_open = false;
 +                    self.lyrics_open = false;
@@ -11374,7 +11363,7 @@ index f869295..7890ea6 100644
                  keys::Cmd::Lyrics if !strip && self.current().is_some() => {
                      if nowplaying::lyrics_shown(self, ctx) {
                          self.np_tab = NpTab::Art;
-@@ -380,19 +473,20 @@ impl App {
+@@ -380,19 +472,20 @@ impl App {
                      } else if self.lyrics_open {
                          self.lyrics_open = false;
                      } else {
@@ -11400,7 +11389,7 @@ index f869295..7890ea6 100644
                      }
                  }
                  keys::Cmd::Video if !strip && self.current().is_some() => {
-@@ -405,6 +499,22 @@ impl App {
+@@ -405,6 +498,22 @@ impl App {
                      }
                  }
                  keys::Cmd::Fullscreen if !strip && self.np_open => self.set_fullscreen(ctx, !self.fullscreen),
@@ -11423,7 +11412,7 @@ index f869295..7890ea6 100644
                  keys::Cmd::Back if !strip => self.nav_back(),
                  keys::Cmd::Forward if !strip => self.nav_forward(),
                  keys::Cmd::Close if !strip => {
-@@ -412,6 +522,8 @@ impl App {
+@@ -412,6 +521,8 @@ impl App {
                      // keeping the video, then the video, then the player itself.
                      if self.fullscreen {
                          self.set_fullscreen(ctx, false);
@@ -11511,7 +11500,7 @@ new file mode 100644
 index 0000000..65e02cc
 --- /dev/null
 +++ b/src/ui/dynamic_island.rs
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,418 @@
 +//! Feeding the dynamic island (island.rs) with the player's state and doing what it asks.
 +//!
 +//! It is shown whenever Seven is not the window in front: minimized, in the tray, or behind
@@ -11895,8 +11884,12 @@ index 0000000..65e02cc
 +        if shown.hide {
 +            self.island_hidden = true;
 +            done = Some(MenuDone::Hide);
-+        } else if !shown.actions.is_empty() || shown.device.is_some() {
++        } else if !shown.actions.is_empty() || shown.device.is_some() || shown.gacha {
 +            done = Some(MenuDone::Close);
++        }
++        if shown.gacha {
++            // The same draw the R key starts (`Cmd::Roll`): the card turns into the reel.
++            self.island_roll_start(ctx);
 +        }
 +        if let Some(pick) = shown.device.take() {
 +            super::pages::set_output_device(self, pick);
@@ -14973,9 +14966,9 @@ new file mode 100644
 index 0000000..8497554
 --- /dev/null
 +++ b/src/ui/island_menu.rs
-@@ -0,0 +1,220 @@
+@@ -0,0 +1,225 @@
 +//! The dynamic island's menu. It is the app's own song menu (`widgets::song_menu`) with "Hide
-+//! dynamic island" and "Output" on top; Output swaps in the player's own device list. The island has its own window and Seven's is hidden then, so the
++//! dynamic island", "Output" and "Gacha music" on top; Output swaps in the player's own device list. The island has its own window and Seven's is hidden then, so the
 +//! menu runs here in an egui context of its own, is painted to a picture, and the island
 +//! shows that picture and passes the pointer back.
 +
@@ -15015,6 +15008,8 @@ index 0000000..8497554
 +    pub list_outputs: bool,
 +    /// A device picked from the list (`Some(None)`: the system default).
 +    pub device: Option<Option<(String, String)>>,
++    /// "Gacha music" was chosen: draw a random song, as the card's old dice did.
++    pub gacha: bool,
 +}
 +
 +impl Host {
@@ -15056,7 +15051,7 @@ index 0000000..8497554
 +        let mut shown = Shown::default();
 +        let mut rect = Rect::NOTHING;
 +        let (track, output, style) = (&self.track, self.output, self.style);
-+        let Shown { actions, hide, list_outputs, device: picked, .. } = &mut shown;
++        let Shown { actions, hide, list_outputs, device: picked, gacha, .. } = &mut shown;
 +        let mut out = self.ctx.run_ui(input, |ui| {
 +            let frame = egui::Frame::popup(ui.style()).show(ui, |ui| {
 +                if output {
@@ -15070,6 +15065,9 @@ index 0000000..8497554
 +                }
 +                if widgets::menu_action(ui, Some(theme::icon::HEADPHONES), "Output") {
 +                    *list_outputs = true;
++                }
++                if widgets::menu_action(ui, Some(theme::icon::SPARKLES), "Gacha music") {
++                    *gacha = true;
 +                }
 +                ui.separator();
 +                widgets::song_menu(ui, track, liked, None, None, actions);
@@ -17180,11 +17178,11 @@ index 28fc376..a21bc7b 100644
  
  pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
      use crate::preset::BgMode;
-+    if !app.np_open {
-+        app.clock_mode = false;
-+    }
      let t = theme::anim_bool(ctx, "np-open", app.np_open && app.current().is_some(), 0.42);
      if t <= 0.001 {
++        // Clock mode is only forgotten once the player has finished sliding away. Resetting it
++        // the moment `np_open` goes false made the closing slide draw the full player.
++        app.clock_mode = false;
          return;
 @@ -62,14 +66,17 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
      // under it belongs to the pages it covers.
@@ -17512,7 +17510,7 @@ index 28fc376..a21bc7b 100644
  }
  
  /// One of a header capsule's two equal cells.
-@@ -515,6 +706,459 @@ fn cap_slot(ui: &mut Ui, cap: Rect, i: usize, key: &str, name: &str) -> egui::Re
+@@ -515,6 +706,469 @@ fn cap_slot(ui: &mut Ui, cap: Rect, i: usize, key: &str, name: &str) -> egui::Re
      named(resp, name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand)
  }
  
@@ -17954,6 +17952,16 @@ index 28fc376..a21bc7b 100644
 +        }
 +    }
 +
++    // The song's options, right of the lyrics button: the player's own ⋯ menu (`options_menu`),
++    // drawn bare here. It wakes and fades with the other buttons, and stays while its menu is open.
++    let menu_open = egui::Popup::is_any_open(&ctx);
++    if live || menu_open {
++        let dots = Rect::from_center_size(o(tcx + step + (if wide { 134.0 } else { 78.0 }) * k, tcy), Vec2::splat(34.0 * k.max(0.8)));
++        let mut dui = ui.new_child(egui::UiBuilder::new().max_rect(area));
++        dui.set_opacity(if menu_open { 1.0 } else { calm });
++        options_menu(app, &mut dui, dots, &track);
++    }
++
 +    // ---- what plays next, bottom right, split only
 +    let mq = aw;
 +    if mq > 0.01
@@ -17972,7 +17980,7 @@ index 28fc376..a21bc7b 100644
  /// Apple's picture-in-picture mark: a centered screen with a smaller inset at its lower
  /// right. Drawn rather than carried as an asset — the icon font has no PiP glyph.
  fn pip_mark(ui: &Ui, c: egui::Pos2, s: f32, tint: Color32) {
-@@ -527,7 +1171,7 @@ fn pip_mark(ui: &Ui, c: egui::Pos2, s: f32, tint: Color32) {
+@@ -527,7 +1181,7 @@ fn pip_mark(ui: &Ui, c: egui::Pos2, s: f32, tint: Color32) {
  
  /// Apple's Sing mark toggles full vocal reduction from the player header. Drawn rather
  /// than carried as an asset — the icon set has no mic-with-sparkles glyph.
@@ -17981,7 +17989,7 @@ index 28fc376..a21bc7b 100644
      let ctx = ui.ctx();
      let c = rect.center();
      let disc = named(ui.interact(rect, ui.scope_id().with("np-sing"), Sense::click()), "Sing")
-@@ -536,12 +1180,15 @@ fn sing_button(app: &mut App, ui: &mut Ui, rect: Rect) {
+@@ -536,12 +1190,15 @@ fn sing_button(app: &mut App, ui: &mut Ui, rect: Rect) {
      let h = theme::anim_bool(ctx, disc.id.with("h"), disc.hovered(), 0.15);
      // Idle wears the frosted disc the player's other chrome uses; engaged is the lit
      // one the corner toggles take.
@@ -17999,7 +18007,7 @@ index 28fc376..a21bc7b 100644
      if disc.clicked() {
          app.sing = !app.sing;
          app.sing_level = 1.0;
-@@ -588,10 +1235,7 @@ fn volume_pill(app: &mut App, ui: &mut Ui, rect: Rect) {
+@@ -588,10 +1245,7 @@ fn volume_pill(app: &mut App, ui: &mut Ui, rect: Rect) {
      let resp = named(ui.interact(track.expand(8.0), ui.scope_id().with("np-vol"), Sense::click_and_drag()), "Volume").on_hover_cursor(egui::CursorIcon::PointingHand);
      let h = theme::anim_bool(ctx, resp.id.with("h"), resp.hovered() || resp.dragged(), 0.15);
      ui.painter().rect_filled(track, 2.0, Color32::from_white_alpha(58));
@@ -18011,7 +18019,7 @@ index 28fc376..a21bc7b 100644
      if let Some(p) = resp.interact_pointer_pos()
          && (resp.dragged() || resp.clicked())
      {
-@@ -613,6 +1257,50 @@ fn volume_pill(app: &mut App, ui: &mut Ui, rect: Rect) {
+@@ -613,6 +1267,50 @@ fn volume_pill(app: &mut App, ui: &mut Ui, rect: Rect) {
      }
  }
  
@@ -18062,7 +18070,7 @@ index 28fc376..a21bc7b 100644
  /// An engaged transport mark: the bare glyph, inked in the accent. Nothing sits behind it —
  /// off it is tertiary white, on it is themed, and the change is the whole announcement.
  pub(super) fn lit_mark(app: &App, on: f32, off: Color32) -> Color32 {
-@@ -635,8 +1323,10 @@ fn split_explicit(title: &str) -> (String, bool) {
+@@ -635,8 +1333,10 @@ fn split_explicit(title: &str) -> (String, bool) {
  
  /// Size of the artwork laid out in `col`: what is left once the sleeve's information,
  /// its bar and the transport underneath it have taken their room.
@@ -18075,7 +18083,7 @@ index 28fc376..a21bc7b 100644
  }
  
  /// The sleeve: art, title and artists, the seek line with its two times, then the
-@@ -716,7 +1406,9 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -716,7 +1416,9 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      let heard = if hold.is_some() { track.clone() } else { app.playing_track().cloned().unwrap_or_else(|| track.clone()) };
      let look = app.look();
      let cs = &look.cover;
@@ -18086,7 +18094,7 @@ index 28fc376..a21bc7b 100644
      let round = cs.shape != Shape::Rounded;
      let radius = if round { side / 2.0 } else { cs.radius.clamp(0.0, side / 2.0) };
      // Apple draws the sleeve smaller while the song is held: the layout stays put, only the
-@@ -735,15 +1427,13 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -735,15 +1437,13 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          .best_part
          .as_ref()
          .filter(|(id, _)| app.playing_id() == Some(id.as_str()))
@@ -18108,7 +18116,7 @@ index 28fc376..a21bc7b 100644
      // Spotify's canvas is parked for now: no lookup, no decoder, no picture. Everything
      // under it (the state, the backend ask, the loop, the cache) stays ready to switch
      // back on.
-@@ -803,6 +1493,10 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -803,6 +1503,10 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
                  if cs.brightness < 0.99 {
                      ui.painter().rect_filled(draw, draw_cr, theme::shade(1.0 - cs.brightness));
                  }
@@ -18119,7 +18127,7 @@ index 28fc376..a21bc7b 100644
              }
          }
          // A handoff still shows the outgoing song; the stats are the incoming one's.
-@@ -815,11 +1509,27 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -815,11 +1519,27 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      let x0 = art.left();
      let info_y = art.bottom() + 22.0;
      // The Best Part disc, the star and the ⋯ menu share the information line's right end.
@@ -18149,7 +18157,7 @@ index 28fc376..a21bc7b 100644
      // The name is the way into the song's own sheet — the ⋯ menu no longer carries it.
      let about = ui.interact(tr.expand2(vec2(0.0, 3.0)), ui.scope_id().with("np-about"), Sense::click());
      let about = named(about, "About song").on_hover_cursor(egui::CursorIcon::PointingHand);
-@@ -841,7 +1551,16 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -841,7 +1561,16 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          line = format!("{line} — {}", album.name);
      }
      let line_w = text_w;
@@ -18167,7 +18175,7 @@ index 28fc376..a21bc7b 100644
      // The album after the em dash opens its page too, underlined like the artists.
      if let Some(album) = track.album.as_ref().filter(|a| !a.name.is_empty())
          && let Some(id) = album.id.clone()
-@@ -865,17 +1584,22 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -865,17 +1594,22 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
              }
          }
      }
@@ -18192,7 +18200,7 @@ index 28fc376..a21bc7b 100644
          let ink = theme::with_alpha(theme::lerp_color(theme::text(), app.accent_color(), bh), bp);
          best_part_mark(ui, disc_r.center(), ink);
          if bresp.clicked() {
-@@ -886,7 +1610,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -886,7 +1620,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      // The star: a 30 px disc that washes under the pointer and fills in the accent
      // once liked. The ⋯ menu sits at the line's end, as on music.youtube.com.
      let liked = app.liked.contains(&heard.id);
@@ -18201,7 +18209,7 @@ index 28fc376..a21bc7b 100644
      let sr = ui.interact(star, ui.scope_id().with(("np-like", &heard.id)), Sense::click());
      let sr = named(sr, if liked { "Remove from favourites" } else { "Add to favourites" }).on_hover_cursor(egui::CursorIcon::PointingHand);
      let sh = theme::anim_bool(ui.ctx(), sr.id.with("h"), sr.hovered(), 0.1);
-@@ -894,7 +1618,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -894,7 +1628,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      // Apple's star stands on a transparent disc of its own, like the ⋯ beside it: the wash
      // deepens under the pointer and the disc takes the accent once the song is liked.
      let disc = theme::lerp_color(theme::glass(0.10 + 0.05 * sh), theme::with_alpha(app.accent_color(), 0.18), pop);
@@ -18210,7 +18218,7 @@ index 28fc376..a21bc7b 100644
      let dim = 0.85 + 0.15 * sh;
      let tint = theme::lerp_color(theme::with_alpha(Color32::WHITE, dim), app.accent_color(), pop);
      super::glyphs::draw(ui, star.center(), 19.0, super::glyphs::STAR, tint);
-@@ -905,11 +1629,16 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -905,11 +1639,16 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          // The other half of the star: a right click tells YouTube the song isn't wanted.
          app.actions.push(Action::Dislike(heard.clone()));
      } else if sr.clicked() {
@@ -18228,7 +18236,7 @@ index 28fc376..a21bc7b 100644
  
      // Seek: a 4 px line that grows under the pointer, its times below.
      let status = app.audio.status.clone();
-@@ -936,7 +1665,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -936,7 +1675,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          Some((_, _, pos)) => *pos,
          None => status.position_smooth().as_secs_f32(),
      };
@@ -18237,7 +18245,7 @@ index 28fc376..a21bc7b 100644
      // The bar and its row of marks come first, directly under the song's name: elapsed
      // at the left, the stream's name centred, the remaining time at the right — all three
      // on one line, as the reference sets them. The transport a step below, the step being
-@@ -944,72 +1673,82 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -944,72 +1683,82 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      // Transport first, because its measures set the step under the times line: the row is
      // spread over the sleeve's own width — the outer pair a hair inside its edges, the
      // skips a little under a quarter of the side out from the play button.
@@ -18347,7 +18355,7 @@ index 28fc376..a21bc7b 100644
      // The marks are primary white, an off shuffle or repeat tertiary; a pressed button
      // shrinks to 90%, as the reference's does.
      let ink = |h: f32, base: f32, on: f32| theme::with_alpha(theme::lerp_color(theme::with_alpha(Color32::WHITE, base), Color32::WHITE, h), on);
-@@ -1023,26 +1762,26 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -1023,26 +1772,26 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), live && resp.hovered(), 0.1);
          let p = theme::anim_bool(ui.ctx(), resp.id.with("p"), live && resp.is_pointer_button_down_on(), 0.1);
          if h > 0.0 {
@@ -18379,7 +18387,7 @@ index 28fc376..a21bc7b 100644
      let mark = ink(h, 1.0, dim);
      let morph = theme::anim_bool(ui.ctx(), "np-play-morph", app.playing() || app.buffering, 0.18);
      if app.buffering {
-@@ -1064,7 +1803,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -1064,7 +1813,7 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
          app.toggle();
      }
      let (r, h, p) = btn(ui, 3, "next", "Next", enabled);
@@ -18388,7 +18396,7 @@ index 28fc376..a21bc7b 100644
      if r.clicked() && enabled {
          app.next();
      }
-@@ -1076,8 +1815,8 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -1076,8 +1825,8 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
      let looping = app.queue.repeat != Repeat::Off;
      let (r, h, p) = btn(ui, 4, "repeat", repeat_name, true);
      let ron = theme::anim_bool(ui.ctx(), r.id.with("on"), looping, 0.25);
@@ -18399,7 +18407,7 @@ index 28fc376..a21bc7b 100644
      if r.clicked() {
          app.queue.repeat = match app.queue.repeat {
              Repeat::Off => Repeat::All,
-@@ -1085,6 +1824,171 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
+@@ -1085,6 +1834,171 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
              Repeat::One => Repeat::Off,
          };
      }
@@ -18571,7 +18579,7 @@ index 28fc376..a21bc7b 100644
  }
  
  /// The Best Part mark: the music note the button has always carried, with the skip mark
-@@ -1267,7 +2171,7 @@ fn synced(app: &mut App, ui: &mut Ui, rect: Rect, id: &str, lyrics: &Lyrics, now
+@@ -1267,7 +2181,7 @@ fn synced(app: &mut App, ui: &mut Ui, rect: Rect, id: &str, lyrics: &Lyrics, now
  fn plain_lyrics(app: &mut App, ui: &mut Ui, rect: Rect, lyrics: &Lyrics, surface: karaoke::Surface) {
      let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
      let scroll_id = match surface { karaoke::Surface::Player => "plain-lyrics", karaoke::Surface::Sidebar => "sidebar-plain-lyrics" };
@@ -18580,14 +18588,19 @@ index 28fc376..a21bc7b 100644
          ui.label(egui::RichText::new("These lyrics aren't synced").font(theme::regular(13.0)).color(theme::text_faint()));
          ui.add_space(14.0);
          let style = &app.look().lyrics;
-@@ -1300,14 +2204,14 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
+@@ -1300,14 +2214,18 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
      let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
      let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || open, 0.12);
      // Apple wears the dots on a transparent disc, there whether or not the pointer is on it.
 -    ui.painter().circle_filled(rect.center(), 17.0, theme::glass(0.10 + 0.05 * h));
-+    widgets::glass_shape(ui, &resp, rect, 17.0, theme::glass(0.10 + 0.05 * h));
++    // Clock mode wears the dots bare and a little quieter, like the buttons around them.
++    if !app.clock_mode {
++        widgets::glass_shape(ui, &resp, rect, 17.0, theme::glass(0.10 + 0.05 * h));
++    }
++    let dot_alpha = if app.clock_mode { 0.5 + 0.5 * h } else { 0.75 + 0.25 * h };
      for dx in [-6.0, 0.0, 6.0] {
-         ui.painter().circle_filled(rect.center() + vec2(dx, 0.0), 1.9, theme::with_alpha(Color32::WHITE, 0.75 + 0.25 * h));
+-        ui.painter().circle_filled(rect.center() + vec2(dx, 0.0), 1.9, theme::with_alpha(Color32::WHITE, 0.75 + 0.25 * h));
++        ui.painter().circle_filled(rect.center() + vec2(dx, 0.0), 1.9, theme::with_alpha(Color32::WHITE, dot_alpha));
      }
      // YTM_MENU holds this open for a screenshot, the way the pill's own ⋯ does.
      let popup = egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
@@ -18597,8 +18610,9 @@ index 28fc376..a21bc7b 100644
          ui.set_width(270.0);
          ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
          // Leave room for the popup frame and viewport edges, even in a short window — and
-@@ -1317,7 +2221,7 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
-         let below = (ui.ctx().content_rect().bottom() - resp.rect.bottom() - 20.0).max(160.0);
+@@ -1317,7 +2235,7 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
+-        let below = (ui.ctx().content_rect().bottom() - resp.rect.bottom() - 20.0).max(160.0);
++        let below = (if app.clock_mode { resp.rect.top() - 20.0 } else { ui.ctx().content_rect().bottom() - resp.rect.bottom() - 20.0 }).max(160.0);
          let max_height = below.min((ui.ctx().content_rect().height() - frame_height - 16.0).max(1.0));
          ui.set_max_height(max_height);
 -        egui::ScrollArea::vertical().max_height(max_height).min_scrolled_height(1.0).auto_shrink([false, true]).show(ui, |ui| {
@@ -18606,7 +18620,7 @@ index 28fc376..a21bc7b 100644
              ui.add_space(4.0);
              if lyrics_shown(app, ui.ctx()) && app.lyrics.is_some() {
                  // First in the menu, so unfolding it only ever adds rows below the ⋯:
-@@ -1356,6 +2260,30 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
+@@ -1356,6 +2274,30 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
              if widgets::menu_action(ui, Some(icon::THUMBS_DOWN), "Dislike") {
                  app.actions.push(Action::Dislike(track.clone()));
              }
@@ -18637,7 +18651,7 @@ index 28fc376..a21bc7b 100644
              // Both shares answer for the same song — its own address and a card of its
              // lyrics — so they sit in one section.
              menu_divider(ui);
-@@ -1373,6 +2301,21 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
+@@ -1373,6 +2315,21 @@ fn options_menu(app: &mut App, ui: &mut Ui, rect: Rect, track: &crate::model::Tr
      });
  }
  
@@ -18659,7 +18673,7 @@ index 28fc376..a21bc7b 100644
  fn lyric_options(app: &mut App, ui: &mut Ui) {
      let Some((id, set)) = app.lyrics.as_ref() else { return };
      let id = id.clone();
-@@ -1441,12 +2384,11 @@ fn switch_row(ui: &mut Ui, label: &str, on: &mut bool) {
+@@ -1441,12 +2398,11 @@ fn switch_row(ui: &mut Ui, label: &str, on: &mut bool) {
      let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.12);
      if h > 0.0 { ui.painter().rect_filled(rect, 8.0, theme::glass(0.08 * h)); }
      ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), egui::Align2::LEFT_CENTER, label, theme::regular(14.0), theme::text());
@@ -18676,7 +18690,7 @@ index 28fc376..a21bc7b 100644
  }
  
  /// A menu row that folds a block open and shut. Unlike [`widgets::menu_action`] it keeps
-@@ -1698,11 +2640,11 @@ pub(super) fn audio_badge(app: &App, ui: &mut Ui, at: egui::Pos2, small: bool) -
+@@ -1698,11 +2654,11 @@ pub(super) fn audio_badge(app: &App, ui: &mut Ui, at: egui::Pos2, small: bool) -
      // where the seek line lets it sit, and the mark and its words sit in the middle of the
      // shape rather than riding high in it.
      let mid = br.center().y;
@@ -18691,7 +18705,7 @@ index 28fc376..a21bc7b 100644
      let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
      let hover = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || open, 0.12);
      // Lossless and Atmos wear the song's colour; anything lossy stays quiet.
-@@ -1723,7 +2665,7 @@ pub(super) fn audio_badge(app: &App, ui: &mut Ui, at: egui::Pos2, small: bool) -
+@@ -1723,7 +2679,7 @@ pub(super) fn audio_badge(app: &App, ui: &mut Ui, at: egui::Pos2, small: bool) -
          }
          ui.painter().galley(pos2(x, mid - g.size().y / 2.0), g, ink);
      }
@@ -18700,7 +18714,7 @@ index 28fc376..a21bc7b 100644
      w
  }
  
-@@ -1758,7 +2700,7 @@ pub(super) fn audio_badge_icon(app: &App, ui: &mut Ui, center: egui::Pos2, small
+@@ -1758,7 +2714,7 @@ pub(super) fn audio_badge_icon(app: &App, ui: &mut Ui, center: egui::Pos2, small
      let accent = app.accent_color();
      let tint = theme::with_alpha(accent, 0.85 + 0.15 * hover);
      paint_quality_icon(ui, center, gh, info.atmos, tint, true);
