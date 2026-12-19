@@ -11818,7 +11818,7 @@ index 0000000..65e02cc
 +            _ => {
 +                ctx.data_mut(|d| {
 +                    d.insert_temp(on, false);
-+                    d.remove_temp::<(f64, Instant)>(egui::Id::unique("island-roll-clock"));
++                    d.remove::<(f64, Instant)>(egui::Id::unique("island-roll-clock"));
 +                });
 +                None
 +            }
