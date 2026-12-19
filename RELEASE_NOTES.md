@@ -1,3 +1,7 @@
+## Clock mode fades in
+
+- Switching between the full player and Clock mode (C, the clock button, the cross or Esc) now cross-fades in about a third of a second instead of cutting. Opening Clock mode from another page still slides the screen up and down as before.
+
 ## Gacha music in the island menu
 
 - The dynamic island's three-dot menu has a new row under "Output": **Gacha music**, marked with a die. It draws a random song, the same draw as the dice button and R. The dice button on the card stays as it was. In Indonesian it reads "Gacha musik".
