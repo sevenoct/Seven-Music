@@ -1,3 +1,16 @@
+## Gacha music in the island menu
+
+- The dynamic island's three-dot menu has a new row under "Output": **Gacha music**, marked with a die. It draws a random song, the same draw as the dice button and R. The dice button on the card stays as it was. In Indonesian it reads "Gacha musik".
+
+## Song menu in Clock mode
+
+- Clock mode has three dots now, just right of the lyrics button. They open the same menu as the three dots in the full player: like, add to playlist, sleep timer, share and the rest.
+- The dots are bare (no disc) and fade away with the other controls when the pointer rests. They stay while their menu is open.
+
+## Clock mode closes cleanly
+
+- Fixed: closing Clock mode (the cross, Esc or C) after opening it from another page, like Home, flashed the full player sliding away for a moment. The screen now stays on the black clock until it has gone.
+
 ## Random plays on the dynamic island
 
 - The open dynamic island has a dice button now, and R does the same while the pointer is on it. The card clears and shows only the reel: the sleeves glide past and slow to a stop on one, a ring opens out of it, and its song starts. Then the island goes back to the usual view, showing the new song.
