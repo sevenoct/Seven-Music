@@ -13091,10 +13091,10 @@ index 288ad8c..b64ccc1 100644
  
 diff --git a/src/ui/hasan.rs b/src/ui/hasan.rs
 new file mode 100644
-index 0000000..0d0133d
+index 0000000..c4fdebb
 --- /dev/null
 +++ b/src/ui/hasan.rs
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,318 @@
 +//! The hidden card: seven quick taps on the mark at the bottom left open it. It is private, so
 +//! its words stay out of the translation table and follow the app's language from here. The
 +//! title and Hasan Mode's description are always as written.
@@ -13184,6 +13184,21 @@ index 0000000..0d0133d
 +    }
 +}
 +
++/// One of the card's buttons in `r`: a glass plate that swells when pressed and leans after
++/// the pointer, like the app's other buttons. `key` tells it from the others. Returns whether
++/// it was clicked.
++fn card_button(ui: &mut Ui, r: egui::Rect, key: impl std::hash::Hash + std::fmt::Debug, label: &str, enabled: bool) -> bool {
++    let resp = ui.interact(r, egui::Id::new(("hasan-button", &key)), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
++    let resp = if enabled { resp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { resp };
++    let hot = theme::anim_bool(ui.ctx(), resp.id, enabled && resp.hovered(), 0.15);
++    let k = 1.0 + 0.06 * widgets::pressed(ui.ctx(), &resp);
++    let r = widgets::pull(ui.ctx(), &resp, egui::Rect::from_center_size(r.center(), r.size() * k));
++    widgets::glass_plate(ui.painter(), r, r.height() / 2.0, theme::glass(0.10 + 0.08 * hot), 1.0);
++    let ink = if enabled { theme::text() } else { theme::text_faint() };
++    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, label, theme::semibold(13.5), ink);
++    enabled && resp.clicked()
++}
++
 +/// Three buttons of one width across the card. Returns the one clicked.
 +fn buttons(ui: &mut Ui, labels: [&str; 3]) -> Option<usize> {
 +    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), egui::Sense::hover());
@@ -13191,18 +13206,108 @@ index 0000000..0d0133d
 +    let mut clicked = None;
 +    for (i, label) in labels.into_iter().enumerate() {
 +        let r = egui::Rect::from_min_size(row.min + vec2(i as f32 * (w + GAP), 0.0), vec2(w, row.height()));
-+        let resp = ui.interact(r, egui::Id::new(("hasan-button", i)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-+        let hot = theme::anim_bool(ui.ctx(), resp.id, resp.hovered(), 0.15);
-+        // Swells when pressed and leans after the pointer, like the app's other buttons.
-+        let k = 1.0 + 0.06 * widgets::pressed(ui.ctx(), &resp);
-+        let r = widgets::pull(ui.ctx(), &resp, egui::Rect::from_center_size(r.center(), r.size() * k));
-+        widgets::glass_plate(ui.painter(), r, 21.0, theme::glass(0.10 + 0.08 * hot), 1.0);
-+        ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, label, theme::semibold(13.5), theme::text());
-+        if resp.clicked() {
++        if card_button(ui, r, i, label, true) {
 +            clicked = Some(i);
 +        }
 +    }
 +    clicked
++}
++
++/// Choosing the version to run: a button that opens the list of the latest releases, this
++/// one marked, newer and older alike. Pressing one twice (the first press arms it) downloads
++/// it, then the app restarts to install it over this one, the way an update does, so you can
++/// move between versions from here. Settings and data stay.
++fn versions(app: &mut App, ui: &mut Ui, indonesian: bool) {
++    let pick = |en: &'static str, indo: &'static str| if indonesian { indo } else { en };
++    let dim = |ui: &mut Ui, s: &str| {
++        ui.label(egui::RichText::new(s).font(theme::regular(12.0)).color(theme::text_dim()));
++    };
++    let open_id = egui::Id::new("hasan-versions-open");
++    let arm_id = egui::Id::new("hasan-versions-armed");
++    let open = ui.ctx().data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
++    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 42.0), egui::Sense::hover());
++    let label = if open { pick("Hide versions", "Sembunyikan versi") } else { pick("Choose version", "Pilih versi") };
++    if card_button(ui, row, "versions", label, true) {
++        ui.ctx().data_mut(|d| d.insert_temp(open_id, !open));
++    }
++    if !open {
++        return;
++    }
++    ui.add_space(10.0);
++    let Some(updater) = app.updater.clone().filter(|_| super::updatable()) else {
++        dim(ui, pick("Switching versions works in the installed or portable copy of Seven only.", "Pindah versi hanya bisa di Seven yang terpasang atau versi portable."));
++        return;
++    };
++    let current = crate::update::current_version();
++    let state = updater.state();
++    let busy = matches!(state, crate::update::State::Checking | crate::update::State::Downloading { .. } | crate::update::State::Ready { .. });
++    match &state {
++        crate::update::State::Checking => dim(ui, pick("Looking for that version…", "Mencari versi itu…")),
++        crate::update::State::Downloading { version, percent, .. } => dim(ui, &format!("{} {version}… {percent}%", pick("Downloading", "Mengunduh"))),
++        crate::update::State::Ready { version, .. } => dim(ui, &format!("{} {version}…", pick("Restarting to install", "Memulai ulang untuk memasang"))),
++        crate::update::State::Failed(e) => {
++            ui.label(egui::RichText::new(e).font(theme::regular(12.0)).color(Color32::from_rgb(255, 120, 120)));
++        }
++        _ => dim(ui, pick("Pick the version to switch to. Press it twice to install it. Your settings stay.", "Pilih versi tujuan. Tekan dua kali untuk memasangnya. Pengaturanmu tetap.")),
++    }
++    ui.add_space(8.0);
++    match updater.history() {
++        crate::update::History::Loading => dim(ui, pick("Loading the versions…", "Memuat daftar versi…")),
++        crate::update::History::Failed(e) => {
++            dim(ui, &format!("{} {e}", pick("Couldn't load the versions:", "Gagal memuat daftar versi:")));
++            ui.add_space(6.0);
++            let (r, _) = ui.allocate_exact_size(vec2(140.0, 34.0), egui::Sense::hover());
++            if card_button(ui, r, "reload", pick("Try again", "Coba lagi"), true) {
++                updater.reload_history();
++            }
++        }
++        crate::update::History::Ready(releases) => {
++            let now = ui.input(|i| i.time);
++            let armed = ui.ctx().data(|d| d.get_temp::<(String, f64)>(arm_id)).filter(|(_, t)| now - t < 4.0).map(|(v, _)| v);
++            if armed.is_some() {
++                ui.ctx().request_repaint_after(std::time::Duration::from_millis(4100));
++            }
++            for r in &releases {
++                let here = r.version == current;
++                ui.horizontal(|ui| {
++                    let (txt, _) = ui.allocate_exact_size(vec2((ui.available_width() - 130.0).max(80.0), 34.0), egui::Sense::hover());
++                    let name = format!("v{}", r.version);
++                    let at = txt.left_center();
++                    let galley = ui.painter().layout_no_wrap(name, theme::bold(14.5), theme::text());
++                    let after = galley.size().x;
++                    ui.painter().galley(at - vec2(0.0, galley.size().y / 2.0), galley, theme::text());
++                    let tag = if here {
++                        pick("current", "sekarang")
++                    } else if crate::update::newer(&r.version, &current) {
++                        pick("newer", "lebih baru")
++                    } else {
++                        pick("older", "lebih lama")
++                    };
++                    ui.painter().text(at + vec2(after + 10.0, 0.0), egui::Align2::LEFT_CENTER, format!("{tag} · {}", r.date), theme::regular(12.0), theme::text_dim());
++                    let (b, _) = ui.allocate_exact_size(vec2(120.0, 34.0), egui::Sense::hover());
++                    let sure = armed.as_deref() == Some(r.version.as_str());
++                    let label = if here {
++                        pick("In use", "Dipakai")
++                    } else if sure {
++                        pick("Tap again", "Tekan lagi")
++                    } else {
++                        pick("Switch", "Pindah")
++                    };
++                    if card_button(ui, b, ("version", &r.version), label, !busy && !here) {
++                        if sure {
++                            ui.ctx().data_mut(|d| d.remove::<(String, f64)>(arm_id));
++                            // No "update available" box for this one; restart as soon as it is here.
++                            app.update_announced = Some(r.version.clone());
++                            app.restart_when_ready = true;
++                            updater.install_version(&r.version);
++                        } else {
++                            ui.ctx().data_mut(|d| d.insert_temp(arm_id, (r.version.clone(), now)));
++                        }
++                    }
++                });
++            }
++        }
++    }
 +}
 +
 +fn body(app: &mut App, ui: &mut Ui) {
@@ -13246,6 +13351,8 @@ index 0000000..0d0133d
 +        Some(_) => app.restart(ui.ctx()),
 +        None => {}
 +    }
++    ui.add_space(GAP);
++    versions(app, ui, id);
 +    ui.add_space(14.0);
 +    let size = ui.ctx().content_rect().size();
 +    let renderer = if app.wgpu_renderer { "Vulkan (wgpu)" } else { "OpenGL" };
@@ -25138,7 +25245,7 @@ index f44bea1..ae4b620 100644
          // An artist page's row links the release under its title; every other row links
          // the artists the line names.
 diff --git a/src/update.rs b/src/update.rs
-index d8f9163..ed8a452 100644
+index d8f9163..842f829 100644
 --- a/src/update.rs
 +++ b/src/update.rs
 @@ -23,10 +23,12 @@
@@ -25253,7 +25360,7 @@ index d8f9163..ed8a452 100644
          && let Ok(exe) = std::env::current_exe()
      {
          let _ = std::fs::remove_file(exe.with_extension("exe.old"));
-@@ -137,7 +199,39 @@ pub fn newer(a: &str, b: &str) -> bool {
+@@ -137,7 +199,74 @@ pub fn newer(a: &str, b: &str) -> bool {
  
  impl Updater {
      pub fn new(data_dir: &Path, wake: impl Fn() + Send + Sync + 'static) -> Self {
@@ -25291,10 +25398,45 @@ index d8f9163..ed8a452 100644
 +                }
 +            }
 +        });
++    }
++
++    /// Download the release `version` (any release, older or newer than this one) and get it
++    /// ready to install the way an update is: [`State::Checking`] while its details come,
++    /// then `Downloading`, then `Ready` (or `Failed`, e.g. when that release has no build
++    /// for this system). Does nothing while a check or a download is under way.
++    pub fn install_version(&self, version: &str) {
++        if matches!(self.state(), State::Checking | State::Downloading { .. }) {
++            return;
++        }
++        let version = version.trim_start_matches('v').to_owned();
++        self.set(State::Checking);
++        let this = self.clone();
++        std::thread::spawn(move || {
++            let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
++                Ok(rt) => rt,
++                Err(e) => return this.set(State::Failed(e.to_string())),
++            };
++            let result = async {
++                let http = client()?;
++                let release: serde_json::Value = http.get(format!("{BY_TAG}{version}")).send().await?.error_for_status()?.json().await?;
++                let want = asset_name(&version);
++                let asset = release["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"] == want.as_str())).ok_or_else(|| anyhow::anyhow!("Seven {version} has no {want} to install"))?;
++                let url = asset["browser_download_url"].as_str().ok_or_else(|| anyhow::anyhow!("asset has no URL"))?;
++                let size = asset["size"].as_u64().unwrap_or(0);
++                this.fetch(&http, Pending { version: version.clone(), url: url.to_owned(), size, want }).await
++            };
++            match rt.block_on(result) {
++                Ok(s) => this.set(s),
++                Err(e) => {
++                    log::warn!("installing version {version} failed: {e:#}");
++                    this.set(State::Failed(format!("{e:#}")));
++                }
++            }
++        });
      }
  
      pub fn state(&self) -> State {
-@@ -182,6 +276,66 @@ impl Updater {
+@@ -182,6 +311,66 @@ impl Updater {
          None
      }
  
@@ -25361,7 +25503,7 @@ index d8f9163..ed8a452 100644
      /// How many times bitchord has been downloaded: every release asset's GitHub download
      /// count added up (installers, plus the copies the updater fetched). Fetched in the
      /// background the first time it's asked for; `None` until it arrives.
-@@ -255,7 +409,6 @@ impl Updater {
+@@ -255,7 +444,6 @@ impl Updater {
              return Ok(State::UpToDate);
          }
          let version = tag.trim_start_matches('v').to_owned();
@@ -25369,7 +25511,7 @@ index d8f9163..ed8a452 100644
          let want = asset_name(&version);
          // A release published before its installer was built: nothing to install
          // yet, so this isn't an error. The next check picks it up.
-@@ -265,23 +418,40 @@ impl Updater {
+@@ -265,23 +453,40 @@ impl Updater {
          };
          let url = asset["browser_download_url"].as_str().ok_or_else(|| anyhow::anyhow!("asset has no URL"))?;
          let size = asset["size"].as_u64().unwrap_or(0);
@@ -25415,7 +25557,7 @@ index d8f9163..ed8a452 100644
                  }
              }
              std::io::Write::flush(&mut file)?;
-@@ -330,7 +500,7 @@ impl Updater {
+@@ -330,7 +535,7 @@ impl Updater {
  
      #[cfg(windows)]
      fn run_installer(&self, installer: &Path, exe: &Path, relaunch: bool) {
@@ -25424,7 +25566,7 @@ index d8f9163..ed8a452 100644
              return swap_exe(installer, exe, relaunch);
          }
          // Update the copy that's running: an all-users install lives under Program Files
-@@ -476,7 +646,7 @@ fn unzip_exe(zip: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
+@@ -476,7 +681,7 @@ fn unzip_exe(zip: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
      }
      let status = cmd.status()?;
      #[cfg(windows)]
@@ -25433,7 +25575,7 @@ index d8f9163..ed8a452 100644
      // Everything is in one top-level folder: the binary, or on macOS the app bundle.
      #[cfg(not(windows))]
      let exe = std::fs::read_dir(dir)?
-@@ -489,13 +659,15 @@ fn unzip_exe(zip: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
+@@ -489,13 +694,15 @@ fn unzip_exe(zip: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
  }
  
  /// Run a cmd script detached and windowless, so it outlives this process.
@@ -25452,7 +25594,7 @@ index d8f9163..ed8a452 100644
              log::warn!("update: couldn't run the update: {e}");
          }
      }
-@@ -517,6 +689,14 @@ fn client() -> anyhow::Result<reqwest::Client> {
+@@ -517,6 +724,14 @@ fn client() -> anyhow::Result<reqwest::Client> {
  mod tests {
      use super::newer;
  

@@ -1,3 +1,8 @@
+## Choose your version from the hidden card
+
+- The hidden card has a new button, "Choose version". It lists the latest releases with the one you run marked, newer and older alike. Press one twice and Seven downloads it and restarts to install it over this one, so you can move between versions from there. Your settings stay.
+- It works in the installed or portable copy, the same as updates do. The usual update box will offer the newest version again later; choose Later to stay where you are.
+
 ## Sidebar icons
 
 - The Settings icon in the sidebar was bigger than the others. It is the same size as the rest now.
