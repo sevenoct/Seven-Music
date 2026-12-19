@@ -1,6 +1,9 @@
 ## Clock mode fades in
 
 - Switching between the full player and Clock mode (C, the clock button, the cross or Esc) now cross-fades in about a third of a second instead of cutting. Opening Clock mode from another page still slides the screen up and down as before.
+- The lyrics are in place as soon as Clock mode opens, instead of arriving a moment after the clock.
+- Fixed: leaving Clock mode back to the full player flashed for an instant.
+- With the full player open, C fades to Clock mode, and in Clock mode F or C fades back to the player. If you opened Clock mode first, F fades to the player, and F, Esc or C there fade back to the clock. Whichever you opened first closes with its own key: C closes Clock mode, F closes the player.
 
 ## Gacha music in the island menu
 
