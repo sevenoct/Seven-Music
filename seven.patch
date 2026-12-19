@@ -24615,7 +24615,7 @@ index c5555a8..dcf5f11 100644
 +    (1.0 / ctx.pixels_per_point()).clamp(0.8, 1.0)
 +}
 +
-+/// Whether the maximized player is on screen, where the buttons keep their flat look.
++/// Whether the maximized player is on screen, where the buttons have no pill and fade with its controls.
 +/// Said once a frame, before anything that lays out around them is drawn.
 +pub fn set_player(ctx: &egui::Context, on: bool) {
 +    ctx.data_mut(|d| d.insert_temp(Id::unique("titlebar-player"), on));
@@ -24633,20 +24633,21 @@ index c5555a8..dcf5f11 100644
      shown(ctx).then(|| {
          let screen = ctx.content_rect();
 -        Rect::from_min_size(pos2(screen.right() - 3.0 * BUTTON_W, screen.top()), vec2(3.0 * BUTTON_W, HEIGHT))
-+        let w = if in_player(ctx) { 3.0 * BUTTON_W } else { PILL.x * pill_scale(ctx) + PILL_GAP };
++        let w = PILL.x * pill_scale(ctx) + PILL_GAP;
 +        Rect::from_min_size(pos2(screen.right() - w, screen.top()), vec2(w, HEIGHT))
      })
  }
  
-@@ -112,21 +138,43 @@ pub fn drag_strip(ui: &Ui, rect: Rect, id: &str, avoid: &[Rect]) -> egui::Respon
+@@ -112,21 +138,38 @@ pub fn drag_strip(ui: &Ui, rect: Rect, id: &str, avoid: &[Rect]) -> egui::Respon
      resp
  }
  
 -/// Minimize, maximize or restore, and close, at the window's top right.
 -pub fn window_buttons(ctx: &egui::Context) {
 +/// Minimize, maximize or restore, and close, at the window's top right. Outside the
-+/// player they stand in a glass pill that is always there; in the maximized player they
-+/// are flat, and `fade` (the player's idle fade) takes them away with its controls.
++/// player they stand in a glass pill that is always there; in the maximized player (and
++/// Clock mode) they are the same marks in the same places with no pill and no outline, and
++/// `fade` (the player's idle fade) takes them away with its controls.
 +pub fn window_buttons(ctx: &egui::Context, fade: f32) {
      let Some(rect) = buttons_rect(ctx) else { return };
      let max = maximized(ctx);
@@ -24664,23 +24665,17 @@ index c5555a8..dcf5f11 100644
          let kinds = [(Kind::Minimize, "Minimize"), (if max { Kind::Restore } else { Kind::Maximize }, if max { "Restore" } else { "Maximize" }), (Kind::Close, "Close")];
          for (i, (kind, name)) in kinds.into_iter().enumerate() {
 -            let r = Rect::from_min_size(rect.min + vec2(i as f32 * BUTTON_W, 0.0), vec2(BUTTON_W, HEIGHT));
-+            let r = if player {
-+                Rect::from_min_size(rect.min + vec2(i as f32 * BUTTON_W, 0.0), vec2(BUTTON_W, HEIGHT))
-+            } else {
-+                let c = pos2(pill.center().x + (i as f32 - 1.0) * PILL_BUTTON_W * k, pill.center().y);
-+                Rect::from_center_size(c, vec2(PILL_BUTTON_W, PILL.y) * k)
-+            };
++            // The same places and marks in the player (and Clock mode) as on the other pages;
++            // there they just have no pill under them.
++            let c = pos2(pill.center().x + (i as f32 - 1.0) * PILL_BUTTON_W * k, pill.center().y);
++            let r = Rect::from_center_size(c, vec2(PILL_BUTTON_W, PILL.y) * k);
              let resp = ui.interact(r, Id::unique(("window-button", i)), Sense::click());
              let resp = super::widgets::named(resp, name);
 -            paint_button(ui, r, kind, &resp);
-+            if player {
-+                paint_button(ui, r, kind, &resp);
-+            } else {
-+                paint_pill_button(ui, r, kind, &resp);
-+            }
++            paint_pill_button(ui, r, kind, &resp);
              if resp.has_focus() {
 -                ui.painter().rect_stroke(r.shrink(3.0), 3.0, Stroke::new(1.5, theme::text()), egui::StrokeKind::Inside);
-+                ui.painter().rect_stroke(r.shrink(3.0), if player { 3.0 } else { 14.0 }, Stroke::new(1.5, theme::text()), egui::StrokeKind::Inside);
++                ui.painter().rect_stroke(r.shrink(3.0), 14.0, Stroke::new(1.5, theme::text()), egui::StrokeKind::Inside);
              }
 -            if resp.clicked() {
 +            // Faded out, a click isn't meant for them: the first movement brings them back.
@@ -24688,7 +24683,7 @@ index c5555a8..dcf5f11 100644
                  ctx.send_viewport_cmd(match kind {
                      Kind::Minimize => ViewportCommand::Minimized(true),
                      Kind::Maximize => ViewportCommand::Maximized(true),
-@@ -135,9 +183,71 @@ pub fn window_buttons(ctx: &egui::Context) {
+@@ -135,9 +178,71 @@ pub fn window_buttons(ctx: &egui::Context) {
                  });
              }
          }
@@ -24760,7 +24755,7 @@ index c5555a8..dcf5f11 100644
  #[derive(Clone, Copy, PartialEq)]
  enum Kind {
      Minimize,
-@@ -256,20 +366,75 @@ pub fn set_hwnd(hwnd: *mut std::ffi::c_void) {
+@@ -256,20 +361,75 @@ pub fn set_hwnd(hwnd: *mut std::ffi::c_void) {
      }
  }
  
@@ -24838,7 +24833,7 @@ index c5555a8..dcf5f11 100644
          let hwnd = HWND(hwnd);
          // SAFETY: the app's own window, on the thread that made it (still hidden: eframe
          // shows it after the first frame); the subclass lives as long as the window.
-@@ -294,6 +459,15 @@ mod frame {
+@@ -294,6 +454,15 @@ mod frame {
                  &corner as *const DWM_WINDOW_CORNER_PREFERENCE as *const _,
                  std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
              );
@@ -24854,7 +24849,7 @@ index c5555a8..dcf5f11 100644
              // Have Windows ask for the window's areas again.
              let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
          }
-@@ -310,12 +484,49 @@ mod frame {
+@@ -310,12 +479,49 @@ mod frame {
                  let _ = DefSubclassProc(hwnd, msg, wparam, lparam);
                  return LRESULT(0);
              }

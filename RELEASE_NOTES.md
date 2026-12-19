@@ -1,3 +1,7 @@
+## Window buttons in the player
+
+- In the full player and in Clock mode, minimize, restore and close now sit where they do on the other pages, with the same marks and the same round wash under the pointer, but with no pill and no outline behind them. They still fade away with the other controls when the pointer rests.
+
 ## Clock mode fades in
 
 - Switching between the full player and Clock mode (C, the clock button, the cross or Esc) now cross-fades in about a third of a second instead of cutting. Opening Clock mode from another page still slides the screen up and down as before.
@@ -96,7 +100,7 @@
 ## New window buttons
 
 - Minimize, restore and close now sit together in a small glass pill at the top right, and stay on screen instead of fading until the pointer comes near.
-- The maximized player keeps its own buttons as before.
+- The maximized player and Clock mode have the same buttons in the same place, without the pill or its outline; they fade away with the other controls when the pointer rests.
 
 ## Smoother tab pill
 

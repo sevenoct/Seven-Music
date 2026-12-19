@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 19 Des 2026 (sesi 58ep)
+Terakhir diperbarui: 19 Des 2026 (sesi 58eq)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1774,3 +1774,9 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Hasil: dasar jam: C (buka) -> F (player) -> F / C / Esc (jam) -> C (tutup). Dasar player: F (buka) -> C (jam) -> C / F / Esc (player) -> F (tutup).
 - [x] `RELEASE_NOTES.md`: butir "With the full player open..." diperbarui. `build.yml` tidak berubah. Header hunk `actions.rs` dan `mod.rs` dihitung ulang.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek urutan di atas, dan Esc dengan video menyala (video ditutup dulu).
+
+## Sesi 58eq (tombol jendela di player dan Clock mode seperti di Home, tanpa kapsul)
+- Permintaan user (19 Des 2026): tombol silang, maximize/restore, dan minimize di kanan atas pada Clock mode dan maximize player diubah posisi dan bentuknya seperti di Home, tetapi tanpa kapsul dan tanpa outline.
+- [x] `titlebar.rs`: `buttons_rect` selalu selebar kapsul (`PILL.x * pill_scale + PILL_GAP`, sebelumnya `3 * BUTTON_W` di player). `window_buttons`: posisi tiap tombol selalu dari `pill` (pusat tiap `PILL_BUTTON_W * k`), tanda digambar `paint_pill_button` (lingkaran hover abu / merah untuk Close, tanda 9 px) juga di player; `paint_pill` (kapsul, bayangan, outline) tetap hanya di luar player; `fade` (calm) tetap berlaku di player; cincin fokus radius 14 di semua. `paint_button` (gaya datar lama) kini tak terpakai (peringatan dead_code saja). Komentar `set_player` dan `window_buttons` disesuaikan.
+- [x] `RELEASE_NOTES.md`: bagian baru "Window buttons in the player"; butir lama "The maximized player keeps its own buttons as before" diganti. `build.yml` tidak berubah. Header hunk `titlebar.rs` dihitung ulang.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek: di Home tombol tetap berkapsul; di maximize player dan Clock mode tombol di tempat yang sama dengan Home tanpa kapsul/outline, memudar saat pointer diam dan muncul lagi saat digerakkan; tombol tidak tertutup elemen header player di kanan atas (tombol Sing/jam/titik tiga di header player mungkin perlu bergeser ke kiri sekarang bahwa tombol jendela lebih sempit dan lebih ke tengah vertikal); klik di area tombol saat memudar tidak berefek.
