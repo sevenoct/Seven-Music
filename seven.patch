@@ -8106,7 +8106,7 @@ new file mode 100644
 index 0000000..2782054
 --- /dev/null
 +++ b/src/island.rs
-@@ -0,0 +1,1904 @@
+@@ -0,0 +1,1915 @@
 +//! The dynamic island: a small pill at the top of the screen that shows what is playing
 +//! while Seven is minimized or in the tray, and grows into the player's controls under the
 +//! pointer. It is a window of its own, drawn here with the app's fonts, so it keeps working
@@ -8268,7 +8268,7 @@ index 0000000..2782054
 +    Volume(f32),
 +    /// Mute, or bring the volume back to what it was before the mute.
 +    Mute,
-+    /// Draw a random song ("Gacha music" in the island's menu, or R with the pointer on the island).
++    /// Draw a random song (the dice on the card, "Gacha music" in its menu, or R with the pointer on the island).
 +    Roll,
 +    /// Switch the lyrics on or off.
 +    Lyrics,
@@ -9019,6 +9019,8 @@ index 0000000..2782054
 +        next: (f32, f32),
 +        lyr: (f32, f32),
 +        list: (f32, f32),
++        /// The dice: a random song.
++        roll: (f32, f32),
 +        /// The three dots under the next button.
 +        more: (f32, f32),
 +        /// The speaker mark beside the volume line.
@@ -9041,10 +9043,11 @@ index 0000000..2782054
 +            next: at(CARD.0 - 28.0, 30.0),
 +            lyr: at(CARD.0 - 62.0, vy),
 +            list: at(CARD.0 - 28.0, vy),
++            roll: at(CARD.0 - 96.0, vy),
 +            more: at(CARD.0 - 28.0, 62.0),
 +            spk: at(18.0, vy),
 +            seek: (ox + 52.0 * p, ox + (CARD.0 - 52.0) * p, oy + (90.0 + extra) * p),
-+            vol: (ox + 52.0 * p, ox + (CARD.0 - 92.0) * p, oy + vy * p),
++            vol: (ox + 52.0 * p, ox + (CARD.0 - 126.0) * p, oy + vy * p),
 +            rows_y: oy + (CARD.1 + extra) * p,
 +        }
 +    }
@@ -9057,6 +9060,7 @@ index 0000000..2782054
 +        Next,
 +        Lyrics,
 +        List,
++        Roll,
 +        More,
 +        Speaker,
 +        Row(usize),
@@ -9071,7 +9075,7 @@ index 0000000..2782054
 +        }
 +        let p = g.ppp;
 +        if card {
-+            for (c, h) in [(z.prev, Hit::Prev), (z.play, Hit::Play), (z.next, Hit::Next), (z.lyr, Hit::Lyrics), (z.list, Hit::List), (z.more, Hit::More), (z.spk, Hit::Speaker)] {
++            for (c, h) in [(z.prev, Hit::Prev), (z.play, Hit::Play), (z.next, Hit::Next), (z.lyr, Hit::Lyrics), (z.list, Hit::List), (z.roll, Hit::Roll), (z.more, Hit::More), (z.spk, Hit::Speaker)] {
 +                if (mx - c.0).hypot(my - c.1) <= (if h == Hit::More { 13.0 } else { 16.0 }) * p {
 +                    return h;
 +                }
@@ -9524,7 +9528,7 @@ index 0000000..2782054
 +            }
 +            let card = an.expand > 0.55;
 +            let at = if noticing || on_menu || rolling { Hit::None } else { hit(&g, &z, mx, my, card, rows) };
-+            // R with the pointer on the open card draws a random song, as the menu's Gacha music does. The island
++            // R with the pointer on the open card draws a random song, as the dice does. The island
 +            // never takes the keyboard's focus, so the key is read from the keyboard itself.
 +            let r_down = unsafe { GetAsyncKeyState(0x52) as u16 & 0x8000 != 0 };
 +            let modified = unsafe { [0x11, 0x12, 0x5B, 0x5C].iter().any(|k| GetAsyncKeyState(*k) as u16 & 0x8000 != 0) };
@@ -9614,6 +9618,7 @@ index 0000000..2782054
 +                        Hit::Next => send(&shared, Cmd::Next),
 +                        Hit::Play => send(&shared, Cmd::Toggle),
 +                        Hit::Lyrics => send(&shared, Cmd::Lyrics),
++                        Hit::Roll => send(&shared, Cmd::Roll),
 +                        Hit::Speaker => {
 +                            // Show the muted speaker at once; coming back, the app's own volume says how loud.
 +                            if st.volume > 0.001 {
@@ -9877,6 +9882,12 @@ index 0000000..2782054
 +                canvas.poly(&[[lx - 4.0 * p, ly + 4.0 * p], [lx + 1.0 * p, ly + 4.0 * p], [lx - 4.0 * p, ly + 8.5 * p]], white, a, body);
 +                for (dy, w) in [(-4.0f32, 9.0f32), (0.0, 6.0)] {
 +                    canvas.rrect(lx - 4.5 * p, ly + dy * p, w * p, 1.6 * p, 0.8 * p, [0.0; 3], card_a, body);
++                }
++                // The dice: a random song.
++                let (rx, ry) = z.roll;
++                canvas.rrect(rx - 7.5 * p, ry - 7.5 * p, 15.0 * p, 15.0 * p, 3.8 * p, white, lit(Hit::Roll), body);
++                for (dx, dy) in [(-3.6f32, -3.6f32), (3.6, -3.6), (0.0, 0.0), (-3.6, 3.6), (3.6, 3.6)] {
++                    canvas.rrect(rx + (dx - 1.25) * p, ry + (dy - 1.25) * p, 2.5 * p, 2.5 * p, 1.25 * p, [0.0; 3], card_a, body);
 +                }
 +                let (qx, qy) = z.list;
 +                for dy in [-5.0f32, 0.0, 5.0] {
