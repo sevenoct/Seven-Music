@@ -15606,7 +15606,7 @@ index 252e6b9..dadd578 100644
 +            island_lyrics: get("island_lyrics").is_none_or(|v| v == "1"),
 +            island_gradient: get("island_gradient").is_some_and(|v| v == "1"),
 +            // A fresh install starts on Specular 26; anyone who saved a choice keeps it.
-+            outline_style: get("outline_style").or_else(|| get("island_specular")).and_then(|v| v.parse::<u8>().ok()).map_or(3, |v| v.min(3)),
++            outline_style: get("outline_style").or_else(|| get("island_specular")).and_then(|v| v.parse::<u8>().ok()).map_or(1, |v| v.min(3)),
 +            island_cover_for: None,
 +            island_hidden: false,
 +            island_armed: false,

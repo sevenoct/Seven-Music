@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 14 Des 2026 (sesi 58ed)
+Terakhir diperbarui: 19 Des 2026 (sesi 58ef)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1689,3 +1689,13 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] `RELEASE_NOTES.md`: kalimat "off by default" untuk Edge fades diganti "on by default" dan bagian "New install defaults" ditambah. `build.yml` tidak berubah. `seven.patch` diregenerasi, `git apply --check` bersih, identik dengan work tree.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek pada instalasi baru (tanpa data tersimpan): Settings > Appearance > Outline = No outline, Dynamic island outline = Default dengan "Follow the general outline" mati, dan Edge fades menyala.
 
+## Sesi 58ee (perbaikan error build tombol R)
+- Log GitHub Actions (19 Des 2026): satu-satunya error `E0308 match arms have incompatible types` di `gacha.rs::roll_key` (arm `Some(name)` mengembalikan `RawKey` dari `insert_temp`, arm `None` mengembalikan `()`). Sisanya hanya warning (136, termasuk `Id::new` deprecated dan variabel tak terpakai; tidak menghentikan build).
+- [x] `gacha.rs::roll_key`: arm `Some(name)` dibungkus `{ d.insert_temp(...); }` supaya bertipe `()`. Jumlah baris hunk tidak berubah. `RELEASE_NOTES.md` dan `build.yml` tidak berubah.
+- [ ] Belum dikompil ulang (sandbox tanpa cargo). Cek build lolos, lalu cek perilaku tombol R seperti di sesi 58eb.
+
+## Sesi 58ef (default Outline umum balik ke Specular 26)
+- Permintaan user (19 Des 2026): user berubah pikiran; instalasi baru lagi-lagi Outline umum = Specular 26 (menggantikan "No outline" dari sesi 58ed). Dynamic island tetap "Default" dan Edge fades tetap hidup.
+- [x] `mod.rs`: `outline_style` fallback `map_or(1, ...)` (dulu 3). Urutan `get("outline_style").or_else(get("island_specular"))` tidak berubah, jadi yang sudah punya nilai tersimpan tidak berubah. Jumlah baris patch sama.
+- [x] `RELEASE_NOTES.md`, bagian "New install defaults": "No outline" diganti "Specular 26". `build.yml` tidak berubah.
+- [ ] Belum dikompil (sandbox tanpa cargo). Cek pada instalasi baru: Settings > Appearance > Outline = Specular 26.

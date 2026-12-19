@@ -1,6 +1,6 @@
 ## New install defaults
 
-- A new install starts with Outline set to "No outline", the dynamic island keeping its own "Default" outline, and Edge fades on. Settings you already chose are not touched.
+- A new install starts with Outline set to "Specular 26", the dynamic island keeping its own "Default" outline, and Edge fades on. Settings you already chose are not touched.
 
 ## R rolls a random song
 
