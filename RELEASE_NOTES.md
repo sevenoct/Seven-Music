@@ -1,3 +1,16 @@
+## Fast scroll
+
+- New option in Settings, Appearance: Fast scroll, on by default. Turn it off to hide the thumb.
+- Every page that scrolls has a slim scroll thumb on the right edge. It rests dim, brightens while the page moves or the pointer is on it, and can be dragged (or the strip clicked) to run through a long page at once.
+
+## Search in Downloads
+
+- The Downloads page has a search box above the list. Type a title or an artist and only the matching downloaded songs stay. Play and queue then follow what is shown.
+
+## Settings search
+
+- Fixed: the "Wanna listen together with someone?" card and its Listen Together button no longer show up while you search in Settings. They appear only on the Account page.
+
 ## Window buttons in the player
 
 - In the full player and in Clock mode, minimize, restore and close now sit where they do on the other pages, with the same marks and the same round wash under the pointer, but with no pill and no outline behind them. They still fade away with the other controls when the pointer rests.

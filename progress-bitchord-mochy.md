@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 19 Des 2026 (sesi 58eq)
+Terakhir diperbarui: 22 Des 2026 (sesi 58ew)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1780,3 +1780,36 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] `titlebar.rs`: `buttons_rect` selalu selebar kapsul (`PILL.x * pill_scale + PILL_GAP`, sebelumnya `3 * BUTTON_W` di player). `window_buttons`: posisi tiap tombol selalu dari `pill` (pusat tiap `PILL_BUTTON_W * k`), tanda digambar `paint_pill_button` (lingkaran hover abu / merah untuk Close, tanda 9 px) juga di player; `paint_pill` (kapsul, bayangan, outline) tetap hanya di luar player; `fade` (calm) tetap berlaku di player; cincin fokus radius 14 di semua. `paint_button` (gaya datar lama) kini tak terpakai (peringatan dead_code saja). Komentar `set_player` dan `window_buttons` disesuaikan.
 - [x] `RELEASE_NOTES.md`: bagian baru "Window buttons in the player"; butir lama "The maximized player keeps its own buttons as before" diganti. `build.yml` tidak berubah. Header hunk `titlebar.rs` dihitung ulang.
 - [ ] Belum dikompil (sandbox tanpa cargo). Cek: di Home tombol tetap berkapsul; di maximize player dan Clock mode tombol di tempat yang sama dengan Home tanpa kapsul/outline, memudar saat pointer diam dan muncul lagi saat digerakkan; tombol tidak tertutup elemen header player di kanan atas (tombol Sing/jam/titik tiga di header player mungkin perlu bergeser ke kiri sekarang bahwa tombol jendela lebih sempit dan lebih ke tengah vertikal); klik di area tombol saat memudar tidak berefek.
+
+## Sesi 58er (kartu Listen Together muncul saat mencari di Settings)
+- Permintaan user (22 Des 2026): saat mencari di Settings (mis. huruf X), kartu "Wanna listen together..." dan tombol Listen Together muncul terus; harusnya hanya di grup Account.
+- [x] `settings.rs::settings_account`: blok pintu Listen Together diberi penjaga satu baris `if search_of(ui).only.as_deref() != Some("Account") { return; }`, sehingga hanya digambar di halaman grup Account (bukan hasil pencarian, bukan pengumpulan baris). Header hunk berkas itu dihitung ulang (+1 baris).
+- [x] `RELEASE_NOTES.md`: bagian baru "Settings search". `build.yml` tidak berubah.
+- [ ] Belum dikompil. Cek: cari apa saja di Settings, kartu tidak muncul; buka grup Account, kartu tetap ada dan tombolnya membuka Listen Together.
+
+## Sesi 58es (kotak pencarian di halaman Downloads)
+- Permintaan user (22 Des 2026): komentar pengguna menyarankan search bar untuk Downloads dan fast scroll. Sekarang baru search bar; fast scroll belum (belum jelas maksudnya scrollbar atau indeks huruf).
+- [x] `pages.rs::downloads`: sebelum `list(...)` terakhir disisipkan blok yang menggeser `songs` dengan hasil saringan. Memakai `app.coll_search` dengan kunci `"downloads"`, `list_search(...)` dan `collection_filter(...)` yang sama dengan halaman playlist. Kotak selalu tampil bila ada unduhan. Teks "No downloaded songs match" bila tidak ada yang cocok. Tubuh fungsi `downloads` tidak ada di patch (berkas dasar), jadi hanya ekor yang diubah (+24 baris, header hunk dihitung ulang).
+- [x] `RELEASE_NOTES.md`: bagian baru "Search in Downloads". `build.yml` tidak berubah.
+- [ ] Belum dikompil. Risiko: `songs` di awal `downloads` mungkin bukan `Vec<Track>` (cek `.to_vec()`), tanda tangan `list_search`/`collection_filter` harus cocok dengan pemakaian di `local_playlist`. Cek: kotak muncul di Downloads, mengetik menyaring, kosong menampilkan semua, tombol X di kotak tidak membuat error, halaman Downloads kosong tidak menampilkan kotak.
+
+## Sesi 58et (fast scroll di Downloads dan Local)
+- Permintaan user (22 Des 2026): fast scroll untuk Downloads "persis seperti referensi" (video: pita tipis di tepi kanan halaman, bisa diseret). Video buram dan difilmkan dari layar, jadi bentuknya ditiru dari yang terlihat: pil tipis (4 px, melebar 8 px saat disentuh), muncul saat halaman bergerak atau pointer dekat, memudar setelah 1,2 detik, bisa diseret atau track diklik.
+- [x] `pages.rs`: fungsi baru `fast_scroll(ui, id, off, content_h, view) -> Option<f32>` (setelah `local_playlist`); dipanggil di `page()` sebelum `selection_bar`, hanya untuk `Page::Downloads | Page::Local`. Offset diset lewat `out.state.clone()`, `st.offset.y = y`, `st.store(ctx, out.id)`. Header hunk `pages.rs` dihitung ulang.
+- [x] `RELEASE_NOTES.md`: bagian baru "Fast scroll in Downloads". `build.yml` tidak berubah.
+- [ ] Belum dikompil. Risiko: `egui::scroll_area::State` harus `Clone` dengan field `offset` publik dan `store(ctx, id)` publik; `clamped_offset()` dipakai seperti di kode lama. Cek: thumb muncul di Downloads panjang, diseret menggulir cepat, tidak muncul bila daftar pendek, tidak tertutup edge fade.
+
+## Sesi 58eu (fast scroll di semua halaman)
+- Permintaan user (22 Des 2026): "jangan cuma di download"; fast scroll berlaku di semua halaman yang bisa digulir.
+- [x] `pages.rs::page`: syarat `matches!(page, Downloads | Local)` dihapus; `fast_scroll` dipanggil untuk setiap halaman (muncul hanya bila isi lebih panjang dari tampilan + 240 px). Header hunk dihitung ulang. `RELEASE_NOTES.md`: bagian jadi "Fast scroll".
+- [ ] Belum dikompil. Cek di Home, Search, Settings, Library, album/playlist: thumb muncul saat menggulir, bisa diseret, tidak menutupi tombol/kartu di tepi kanan.
+
+## Sesi 58ev (fast scroll disamakan dengan referensi rekaman)
+- Rekaman user (22 Des 2026) adalah referensi dari aplikasi lain: pil abu-abu polos ±7 px, tanpa jalur, ujung bulat; abu terang (≈63%) saat menggulir/disentuh, redup (≈40%) saat diam, dan tetap terlihat (tidak hilang).
+- [x] `pages.rs::fast_scroll`: lebar tetap 7 px, jalur tipis dihapus, tidak lagi hilang saat diam; alpha 0,38 (diam) naik ke 0,63 (`lit`: menggulir 1,2 dtk atau pointer di atasnya). `RELEASE_NOTES.md` disesuaikan. Header hunk dihitung ulang.
+- [ ] Belum dikompil. Cek: pil tampak seperti referensi (abu, 7 px), selalu terlihat di halaman panjang, terang saat menggulir/disentuh.
+
+## Sesi 58ew (opsi Fast scroll di Settings, default aktif)
+- Permintaan user (22 Des 2026): opsi di Settings untuk fast scroll, default on.
+- [x] `mod.rs`: field `fast_scroll: bool`, dibaca `get("fast_scroll").is_none_or(|v| v == "1")` (default on), disimpan di `save` dengan kunci `fast_scroll` (ikut backup otomatis). `pages.rs`: baris di Appearance setelah "Edge fades" (toggle "Fast scroll"); `page()` memanggil `fast_scroll` hanya bila `app.fast_scroll`. `i18n.rs`: ("Fast scroll","Gulir cepat"). Header hunk `mod.rs`, `pages.rs`, `i18n.rs` dihitung ulang. `build.yml` tidak berubah.
+- [ ] Belum dikompil. Cek: Settings > Appearance punya baris Fast scroll (aktif); dimatikan, pil hilang di semua halaman; setelah restart pilihan tetap.
