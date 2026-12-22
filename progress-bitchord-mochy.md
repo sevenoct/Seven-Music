@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 22 Des 2026 (sesi 58ew)
+Terakhir diperbarui: 22 Des 2026 (sesi 58ez)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1813,3 +1813,18 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Permintaan user (22 Des 2026): opsi di Settings untuk fast scroll, default on.
 - [x] `mod.rs`: field `fast_scroll: bool`, dibaca `get("fast_scroll").is_none_or(|v| v == "1")` (default on), disimpan di `save` dengan kunci `fast_scroll` (ikut backup otomatis). `pages.rs`: baris di Appearance setelah "Edge fades" (toggle "Fast scroll"); `page()` memanggil `fast_scroll` hanya bila `app.fast_scroll`. `i18n.rs`: ("Fast scroll","Gulir cepat"). Header hunk `mod.rs`, `pages.rs`, `i18n.rs` dihitung ulang. `build.yml` tidak berubah.
 - [ ] Belum dikompil. Cek: Settings > Appearance punya baris Fast scroll (aktif); dimatikan, pil hilang di semua halaman; setelah restart pilihan tetap.
+
+## Sesi 58ex (perbaikan error build: `offset` privat)
+- Log build GitHub Actions (22 Des 2026): satu-satunya error `E0616: field offset of struct egui::scroll_area::State is private` di `pages.rs` (`st.offset.y = y`). Semua kode lain (pencarian Downloads, opsi Fast scroll, dsb.) lolos kompilasi.
+- [x] `pages.rs`: `fast_scroll` tidak lagi menulis state ScrollArea. Offset tujuan disimpan di `ctx.data` (kunci `("fast-scroll-to", &page)`), lalu `page()` memakainya lewat `area.vertical_scroll_offset(y)` pada frame berikutnya (sebelum hook dev YTM_SCROLL). Header hunk dihitung ulang. `RELEASE_NOTES.md` tidak berubah (perbaikan internal).
+- [ ] Belum dikompil ulang. Cek: build lolos; menyeret pil menggulir halaman; roda mouse tetap normal saat tidak menyeret.
+
+## Sesi 58ey (fast scroll: patah-patah, ukuran berubah, tidak mentok)
+- Rekaman user (22 Des 2026): pil patah-patah, kadang besar kadang kecil, tidak mentok atas/bawah.
+- [x] `pages.rs::fast_scroll` ditulis ulang: panjang pil tetap (84 px) supaya tidak berubah ukuran; tinggi halaman diperhalus (`ch`, eksponensial) agar baris yang dimuat belakangan tidak membuat pil melompat; posisi pil diperhalus (`disp`, cepat) dan langsung mengikuti pointer saat diseret; ujung atas/bawah dipaksa (offset ≤1 → 0, mendekati maks → 1; saat diseret ke ujung memakai offset sangat besar yang di-clamp egui); jalur diperlebar (atas `view.top()+8`, bawah `view.bottom()-100`, di atas strip player). `RELEASE_NOTES.md` tidak berubah. Header hunk `pages.rs` dihitung ulang.
+- [ ] Belum dikompil. Cek: pil tidak berubah ukuran, bergerak halus saat roda dan saat diseret, menyentuh ujung atas dan bawah jalur, tidak tertutup strip player.
+
+## Sesi 58ez (fast scroll menipis saat calm)
+- Rekaman user (22 Des 2026): saat tidak disentuh kursor pil bukan hanya berubah warna tapi juga menipis, halus. Diukur dari video: aktif lebar 8, terang ≈0,6; diam lebar 5, ≈0,3; tepi kanan tetap (menipis dari sisi kiri).
+- [x] `pages.rs::fast_scroll`: lebar `4.5 + 2.5 * lit` (tepi kanan tetap), alpha `0.32 + 0.31 * lit`, `lit` diperhalus dengan `ease_in_out` dan durasi 0,3 dtk. Header hunk dihitung ulang. `RELEASE_NOTES.md` disesuaikan.
+- [ ] Belum dikompil. Cek: pil tipis dan redup saat diam, melebar dan terang saat kursor mendekati strip kanan atau halaman bergerak, transisinya halus.

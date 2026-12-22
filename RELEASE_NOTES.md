@@ -1,7 +1,7 @@
 ## Fast scroll
 
 - New option in Settings, Appearance: Fast scroll, on by default. Turn it off to hide the thumb.
-- Every page that scrolls has a slim scroll thumb on the right edge. It rests dim, brightens while the page moves or the pointer is on it, and can be dragged (or the strip clicked) to run through a long page at once.
+- Every page that scrolls has a slim scroll thumb on the right edge. At rest it thins and dims; while the page moves or the pointer is on it, it fills out and brightens, smoothly. It can be dragged (or the strip clicked) to run through a long page at once.
 
 ## Search in Downloads
 
