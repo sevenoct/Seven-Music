@@ -1,11 +1,31 @@
+## Download a whole album or playlist
+
+- Download album / Download playlist in the menu of an album or playlist saves every song and keeps the release as a list of its own: a tile with its cover in All Playlists, in the Downloaded page, and (for albums) in Albums too. Download again to add songs it got since; songs already saved are skipped.
+- The songs of a release stay in that list and out of the Downloaded list, which keeps the songs saved one by one. Download a song of it by itself and it joins Downloaded.
+- Progress shows under the title: "Downloading 7 of 20" with a bar, then a green "Downloaded 20 songs", or what failed ("18 of 20 downloaded - 2 failed") with the titles, the reason on hover, Retry and a close button. The tile in All Playlists says the same. Three songs download at a time.
+- Deleting such a list also deletes the songs it brought, unless another list or Downloaded still has them. Downloads still running for it stop.
+- The Downloaded chip opens a page of tiles: Downloaded (the songs saved one by one) and the albums and playlists saved whole.
+
+## Delete from device
+
+- Delete from device is in the menu of a downloaded or local song, and in the bar when songs are picked: it deletes the files of the picked songs that are on this device and leaves the rest alone.
+
+## Downloaded and Local are playlists now
+
+- Downloaded and Local open as playlist pages: the same cover, round Shuffle, Play, Search and More buttons, and the same cover wash behind. Search in the list works as in any playlist. The old Downloads search box and header are gone.
+- Favourite Songs, Downloaded and Local lead All Playlists as tiles. Each has a Play button and a menu (Play, Shuffle, Open). With four different covers among their songs they wear a 2 by 2 sleeve like a playlist; until then Downloaded is a blue square and Local a green one.
+- More has Select (pick songs on the page, with the same bar as everywhere), Sync folder and Open folder for Downloaded, and Scan device for Local.
+
+## Songs of this device in any playlist
+
+- Add to playlist works for downloaded and local songs. Playlists kept in Seven take them as they are. Account playlists keep them in this app only, below the playlist's own songs, with Remove from playlist in their menu. Add to playlist and New playlist also work without signing in (the playlist is kept in Seven).
+- Songs in the downloads folder always count as Downloaded, even after a reinstall or when copied there by hand; Local no longer lists them.
+- Downloaded files carry the song's id in their name ("Artist - Title [id]"), so after a reinstall they still know which songs they are and can go into account playlists. Older files without it stay plain files.
+
 ## Fast scroll
 
 - New option in Settings, Appearance: Fast scroll, on by default. Turn it off to hide the thumb.
 - Every page that scrolls has a slim scroll thumb on the right edge. At rest it thins and dims; while the page moves or the pointer is on it, it fills out and brightens, smoothly. It can be dragged (or the strip clicked) to run through a long page at once.
-
-## Search in Downloads
-
-- The Downloads page has a search box above the list. Type a title or an artist and only the matching downloaded songs stay. Play and queue then follow what is shown.
 
 ## Settings search
 

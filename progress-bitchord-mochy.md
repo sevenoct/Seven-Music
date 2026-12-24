@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 22 Des 2026 (sesi 58ez)
+Terakhir diperbarui: 22 Des 2026 (sesi 58fb)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -1828,3 +1828,31 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Rekaman user (22 Des 2026): saat tidak disentuh kursor pil bukan hanya berubah warna tapi juga menipis, halus. Diukur dari video: aktif lebar 8, terang ≈0,6; diam lebar 5, ≈0,3; tepi kanan tetap (menipis dari sisi kiri).
 - [x] `pages.rs::fast_scroll`: lebar `4.5 + 2.5 * lit` (tepi kanan tetap), alpha `0.32 + 0.31 * lit`, `lit` diperhalus dengan `ease_in_out` dan durasi 0,3 dtk. Header hunk dihitung ulang. `RELEASE_NOTES.md` disesuaikan.
 - [ ] Belum dikompil. Cek: pil tipis dan redup saat diam, melebar dan terang saat kursor mendekati strip kanan atau halaman bergerak, transisinya halus.
+
+## Sesi 58fa (fast scroll di Home: tersendat dan tidak mentok bawah)
+- Laporan user (22 Des 2026): pertama kali menggulir ke bawah di Home agak tersendat; ujung atas sudah mentok, bawah belum.
+- Penyebab dugaan: Home memuat rak baru saat mendekati ujung (infinite scroll), jadi tinggi isi terus bertambah dan ujung bawah "bergeser"; pil hanya mentok bila semua rak sudah termuat. Tinggi yang diperhalus terlalu cepat (8/dtk) dan posisi pil terlalu cepat (30/dtk) sehingga loncatan terlihat patah.
+- [x] `pages.rs::fast_scroll`: pelonggaran tinggi halaman 8 → 4 per dtk, posisi pil 30 → 16 per dtk; komentar diperbarui. Tidak ada perubahan jumlah baris. `RELEASE_NOTES.md` tidak berubah.
+- [ ] Belum dikompil. Cek: di Home menggulir ke bawah terasa halus; saat rak baru dimuat pil naik pelan, bukan melompat; di halaman yang selesai dimuat pil mentok bawah.
+
+## Sesi 58fb (fast scroll: jalur sampai ke dasar jendela)
+- Laporan user (22 Des 2026): pil tidak mentok ke bawah di semua halaman (bukan hanya Home). Diukur dari rekaman: pil memang sampai ujung jalur, tetapi jalur berhenti 124 px (kini 100 px) di atas dasar jendela, sehingga terlihat tidak mentok.
+- [x] `pages.rs`: `fast_scroll(..., gap)`; jalur berakhir `view.bottom() - gap`. Pemanggil: `gap = app.bar_height() + 8.0` bila ada lagu (strip player tampil), selain itu 12.0. Header hunk dihitung ulang. `RELEASE_NOTES.md` tidak berubah.
+- [ ] Belum dikompil. Risiko: `app.bar_height()` harus bisa dipanggil dari `pages.rs` dan bertipe `f32` (di `mod.rs` dipakai sebagai `screen.bottom() - self.bar_height()`). Cek: tanpa lagu pil sampai ±12 px dari dasar; dengan lagu pil berhenti tepat di atas strip player.
+
+## Sesi 58fc (fitur Android dibawa ke Windows: Downloaded/Local sebagai playlist)
+- Permintaan user (23 Des 2026): semua fitur yang dibuat untuk Android diterapkan ke Windows, kecuali perbaikan opsi select mode portrait; opsi select Windows tidak diubah; tanpa konfirmasi.
+- [x] `pages.rs`: `downloads()`/`local()` kini memakai `device_page` (tampilan seperti `local_playlist`: sampul, tombol bulat, search, wash, menu More: Select / Sync folder / Open folder / Scan device); kotak pencarian Downloads lama dan header lama dihapus; `own_collection_cards()` (Favourite Songs, Downloaded, Local) di depan All Playlists; `special_cover`, `own_covers` (mosaik 2×2 saat ≥4 sampul berbeda), `tint_art`; `selection_bar` membaca lagu dari `downloads::list()`/`local_songs()` untuk halaman perangkat (bar dan opsi tetap seperti semula); daftar "extras" di bawah lagu playlist akun; top fade tidak lagi untuk Downloads/Local. `widgets.rs`: `paint_cover_grid`, menu kartu koleksi sendiri (Play/Shuffle/Open), "Remove from playlist" untuk extras. `actions.rs`: PlayCollection/Open untuk kunci Downloaded/Local; Add to playlist dan New playlist tanpa gerbang login. `dialogs.rs`: picker memuat playlist Seven + extras untuk lagu perangkat. `localpl.rs`: `add_tracks`, store extras (`playlist_extras.json`). `downloads.rs`: nama file `Artist - Title [id]` + `split_id`/`is_video_id`, file di folder unduhan = Downloaded (`device` dari `own_folder`, `sync_local_files` memindahkan), sort stabil, `local_songs()` memanggil `sync_local_files()` pertama kali. `tabbar.rs`: tab Library tidak menyala untuk Downloads/Local.
+- Sengaja tidak dibawa: grup menu select, posisi bar portrait, Recently Searched 2 kolom, kartu profil, fast scroll default off, kode izin Android, Cargo/keystore, "Delete from device" (Windows belum punya `remove()`), pengingat scroll Settings (Windows sudah punya). `i18n.rs` tidak diubah. `RELEASE_NOTES.md` diperbarui (bagian "Search in Downloads" diganti).
+- [ ] Belum dikompil (cek log CI). Cek: Downloaded/Local tampil seperti playlist; tiga kotak di All Playlists; Add to playlist lagu lokal ke playlist Seven dan akun; unduhan baru bernama `... [id]`; select di halaman Downloaded/Local memakai bar yang sama.
+
+## Sesi 58fd (Delete from device di Windows)
+- Permintaan user (23 Des 2026): tambahkan "Delete from device" ke Windows.
+- [x] `downloads.rs`: `remove(video_id)` (hapus file, simpan indeks, `rebuild_local()` bila lagu perangkat). `mod.rs`: `Action::DeleteDownload(Track)`. `actions.rs`: handler (toast sukses/gagal, bersihkan seleksi). `widgets.rs::song_actions`: item "Delete from device" setelah "Show in folder". `i18n.rs`: ("Delete from device","Hapus dari perangkat"). `RELEASE_NOTES.md` diperbarui.
+- [ ] Belum dikompil. Cek: menu titik tiga lagu yang sudah diunduh/lokal punya item hapus; file hilang dari folder, lagu hilang dari Downloaded/Local.
+
+## Sesi 58fe (sinkron fitur Android terbaru ke Windows)
+- Permintaan user (24 Des 2026): fitur/perbaikan Android sejak porting siang ikut ke Windows; opsi select Windows tidak diubah kecuali tombol Delete from device (hanya untuk lagu yang filenya ada di perangkat).
+- [x] `downloads.rs`: cache `list_shared()` (daftar Downloaded tidak membaca folder tiap frame), `Entry.collection` (lagu bawaan album/playlist tidak masuk Downloaded; `unhide` saat diunduh satuan), antrean `job_*` (3 lagu sekaligus, progres, gagal, retry, `job_cancel`), `remove_list_files`. `localpl.rs`: `source/thumbs/album`, `ensure_source`, `of_source`, `take_deleted`, `kept_songs`. `backend.rs`: `Resp::Downloaded{id}` + `DownloadFailed`. `actions.rs`: `DownloadCollection`, `DownloadRetry`, `DeleteDownloads`, `purge_deleted_lists` (hapus playlist ikut hapus file bawaannya), `pump_downloads`. `pages.rs`: `downloads_home` (chip Downloaded = halaman kotak), `download_status` (bar progres), tab Albums memuat album yang diunduh, perbaikan search Downloaded/Local/playlist lokal (toggle sebelum kotak digambar), tombol "Delete from device" di bar select. `tabbar.rs`/`offline.rs`: chip Downloaded -> `Page::DownloadsHome`.
+- Tidak dibawa: kode izin Android (`can_delete_files`, `ask_storage`), cache embedded art, menu grup select.
+- [ ] Belum dikompil (cek log CI). Cek: Download album membuat kotak + progres; lagu bawaan tidak muncul di Downloaded; chip Downloaded; tombol Delete saat select lagu downloaded/local; hapus playlist hasil unduhan menghapus filenya.
