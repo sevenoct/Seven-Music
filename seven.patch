@@ -20435,7 +20435,7 @@ index 0000000000000000000000000000000000000000..3592a62cefc5733b83d4a9433a6be51b
 +    wide(ui, crate::i18n::t("Start listening"), true)
 +}
 diff --git a/src/ui/pages.rs b/src/ui/pages.rs
-index 899a3c7aafe15717406e41207fd6100b82d1a536..287d52250ac43c826712bd543b0d7f7510ec3aa2 100644
+index 899a3c7aafe15717406e41207fd6100b82d1a536..890e0695f59273260d9b6e4cd1523415edb622fd 100644
 --- a/src/ui/pages.rs
 +++ b/src/ui/pages.rs
 @@ -7,6 +7,7 @@ use egui::{Align2, Color32, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
@@ -21187,9 +21187,9 @@ index 899a3c7aafe15717406e41207fd6100b82d1a536..287d52250ac43c826712bd543b0d7f75
 +            ui.horizontal(|ui| {
 +                ui.spacing_mut().item_spacing = vec2(12.0, 0.0);
 +                if circle_action_sized(ui, CircleGlyph::Mark(glyphs::SHUFFLE), "Shuffle", false, 44.0).clicked() && !tracks.is_empty() {
-+                    acts.push(Action::PlayShuffled(tracks.clone()));
++                    acts.push(Action::PlayShuffled(tracks.to_vec()));
 +                }
-+                play_pill_h(ui, acts, &target, &tracks, 44.0);
++                play_pill_h(ui, acts, &target, tracks.as_slice(), 44.0);
 +                if circle_action_sized(ui, CircleGlyph::Mark(glyphs::SEARCH), "Search in this list", filter_on, 44.0).clicked() {
 +                    toggle_search = true;
 +                }
@@ -21212,7 +21212,7 @@ index 899a3c7aafe15717406e41207fd6100b82d1a536..287d52250ac43c826712bd543b0d7f75
 +                        if widgets::menu_action(ui, None, "Sync folder") {
 +                            sync = true;
 +                        }
-+                        if crate::downloads::CAN_OPEN_FOLDER && widgets::menu_action(ui, Some(icon::FOLDER_OPEN), "Open folder") {
++                        if widgets::menu_action(ui, Some(icon::FOLDER_OPEN), "Open folder") {
 +                            open_folder = true;
 +                        }
 +                    }
