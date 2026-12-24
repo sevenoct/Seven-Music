@@ -16288,7 +16288,7 @@ index 249fb6f8d8c59be25669b34c0d853832ad2c92b1..41dcc2669a3b449bd4b05734a5c96589
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa87cb9fcc 100644
+index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..63f0d1d9a8be9edaaea257a03dcdf744d9a22d1b 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
 @@ -9,7 +9,18 @@ mod backdrop;
@@ -17036,7 +17036,20 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
      fn light_pages(&self, ctx: &egui::Context) -> bool {
          self.look().id == crate::preset::DEFAULT_ID && self.appearance.is_light(ctx)
      }
-@@ -1911,6 +2422,13 @@ impl App {
+@@ -1847,10 +2358,9 @@ impl App {
+         }
+     }
+ 
+-    /// Height of the bottom player area: the 52-point pill, the 20 it floats above the
+-    /// edge on, and a little more for its shadow.
++    /// Height of the bottom player bar, which runs the window's full width.
+     fn bar_height(&self) -> f32 {
+-        78.0
++        64.0
+     }
+ 
+     fn toast(&mut self, msg: impl Into<String>) {
+@@ -1911,6 +2421,13 @@ impl App {
      }
  
      pub(crate) fn run_logic(&mut self, ctx: &egui::Context, now: f64, has_window: bool) {
@@ -17050,7 +17063,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          let links = crate::deeplink::take();
          let reveal = crate::deeplink::take_show() || !links.is_empty();
          self.tray_window(ctx, reveal);
-@@ -1929,6 +2447,17 @@ impl App {
+@@ -1929,6 +2446,17 @@ impl App {
              m.set_playing(playing);
          }
          self.request_lyric_extras();
@@ -17068,7 +17081,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          // Upload: files from the picker, or dropped onto the window.
          let mut files = self.picked_uploads.lock().unwrap().take().unwrap_or_default();
          files.extend(ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
-@@ -1989,6 +2518,7 @@ impl App {
+@@ -1989,6 +2517,7 @@ impl App {
          }
          if has_window {
              fit_window_to_monitor(ctx);
@@ -17076,7 +17089,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          }
          // Dev hook: YTM_MINI=<secs>[,<secs>…] switches between the mini player and the
          // full window at those times (YTM_MINI=1: the mini player after a second).
-@@ -2015,6 +2545,7 @@ impl App {
+@@ -2015,6 +2544,7 @@ impl App {
          self.sync_lastfm();
          self.sync_server_queue(ctx, now);
          self.tick_updates(ctx, now);
@@ -17084,7 +17097,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          let np = widgets::NowPlaying {
              song: self.current_id().map(str::to_owned),
              source: self.queue_source.clone(),
-@@ -2040,20 +2571,43 @@ impl App {
+@@ -2040,20 +2570,43 @@ impl App {
                  ctx.request_repaint_after(Duration::from_millis(250));
              }
          } else if self.np_open && playing && !self.mini.busy() {
@@ -17131,7 +17144,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          self.run_logic(ctx, ctx.input(|i| i.time), true);
      }
  
-@@ -2063,9 +2617,14 @@ impl eframe::App for App {
+@@ -2063,9 +2616,14 @@ impl eframe::App for App {
          }
          let ctx = ui.ctx().clone();
          self.shortcuts(&ctx);
@@ -17146,7 +17159,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          self.sync_look();
          let look = self.look();
          // Now playing is dark; once it's most of the way up, so is the player bar under it.
-@@ -2096,7 +2655,9 @@ impl eframe::App for App {
+@@ -2096,7 +2654,9 @@ impl eframe::App for App {
          if dev_var("YTM_FULLSCREEN").and_then(|v| v.parse::<f64>().ok()).is_some_and(|t| now >= t) && !self.fullscreen {
              self.set_fullscreen(&ctx, true);
          }
@@ -17157,7 +17170,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          theme::set_mode(&ctx, light);
          if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
              self.apply_chrome(&ctx);
-@@ -2106,12 +2667,15 @@ impl eframe::App for App {
+@@ -2106,12 +2666,15 @@ impl eframe::App for App {
          // The full-screen player always keeps the sung lines: its sheet is the whole
          // picture, and the setting only trims the panels.
          ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lyrics-past"), self.show_past_lines || self.fullscreen));
@@ -17174,7 +17187,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          // The mini player, or nothing but the background while the window changes size.
          let layout = self.mini.layout(&ctx);
          // The strip's window is cut to the same corner as the artwork it frames; the
-@@ -2140,32 +2704,16 @@ impl eframe::App for App {
+@@ -2140,40 +2703,23 @@ impl eframe::App for App {
                  .exact_size(self.bar_height())
                  .frame(egui::Frame::new())
                  .show_separator_line(false)
@@ -17210,12 +17223,12 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
 -                .frame(side_frame)
 -                .show_separator_line(false)
 -                .show(ui, |ui| shell::sidebar(self, ui));
+-            let section = ui.available_rect_before_wrap();
 +            // One navigation: the tab bar floats over the page (see `tabbar`), so the
 +            // main section is the whole window.
-             let section = ui.available_rect_before_wrap();
              let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
              if q > 0.01 {
-@@ -2173,7 +2721,7 @@ impl eframe::App for App {
+                 egui::Panel::right("queue").resizable(false)
                      .exact_size(380.0 * q)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -17224,14 +17237,14 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
              }
              // The words of the song being played, beside the page: opening the lyrics
              // leaves what you were looking at where it was.
-@@ -2183,21 +2731,23 @@ impl eframe::App for App {
+@@ -2183,34 +2729,43 @@ impl eframe::App for App {
                      .exact_size(380.0 * l)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
 -                    .show(ui, |ui| shell::lyrics_drawer(self, ui, now));
 +                    .show(ui, |ui| drawer_body(ui, l, |ui| shell::lyrics_drawer(self, ui, now)));
              }
-             let main_right = ui.available_rect_before_wrap().right();
+-            let main_right = ui.available_rect_before_wrap().right();
              egui::CentralPanel::default()
                  .frame(egui::Frame::new().inner_margin(egui::Margin {
 -                    left: 34,
@@ -17252,7 +17265,11 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
                      pages::page(self, ui, now);
                  });
              // The player: a frosted strip over the bottom of the main section, above the
-@@ -2208,9 +2758,17 @@ impl eframe::App for App {
+             // pages, so their last rows fade under it instead of stopping at a seam.
+-            let strip = egui::Rect::from_min_max(egui::pos2(section.left(), screen.bottom() - self.bar_height()), egui::pos2(main_right, screen.bottom()));
++            let strip = egui::Rect::from_min_max(egui::pos2(screen.left(), screen.bottom() - self.bar_height()), screen.max);
+             egui::Area::new(egui::Id::new("player-bar"))
+                 .fixed_pos(strip.min)
                  .order(egui::Order::Middle)
                  .show(&ctx, |ui| {
                      ui.scope_builder(egui::UiBuilder::new().max_rect(strip).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
@@ -17270,7 +17287,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          }
          if np > 0.001 {
              let pages = theme::set_mode(&ctx, false);
-@@ -2221,17 +2779,37 @@ impl eframe::App for App {
+@@ -2221,17 +2776,37 @@ impl eframe::App for App {
          lyrics_share::show(&ctx, &mut self.lyrics_share);
          notes::card(self, &ctx);
          notes::dialog(self, &ctx);
@@ -17309,7 +17326,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
  
          if dev_var("YTM_THEME_TOUR").is_some() {
              self.theme_tour(&ctx, now);
-@@ -2374,6 +2952,7 @@ impl eframe::App for App {
+@@ -2374,6 +2949,7 @@ impl eframe::App for App {
              }
          }
          storage.set_string("playlist_order", self.playlist_order.join("\n"));
@@ -17317,7 +17334,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          storage.set_string("hidden_playlists", self.hidden_playlists.iter().cloned().collect::<Vec<_>>().join("\n"));
          storage.set_string("fav_artists", self.fav_artists.iter().cloned().collect::<Vec<_>>().join("\n"));
          // Pretend versions (dev hook) mustn't decide the real "what's new".
-@@ -2392,7 +2971,42 @@ impl eframe::App for App {
+@@ -2392,7 +2968,42 @@ impl eframe::App for App {
              storage.set_string("font", theme::font_choice());
          }
          storage.set_string("anim_bg", b(self.anim_bg));
@@ -17361,7 +17378,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
          storage.set_string("reactive_bg", b(self.reactive_bg));
          storage.set_string("disable_blur", b(self.disable_blur));
          storage.set_string("animated_artwork", b(self.animated_artwork));
-@@ -2491,11 +3105,8 @@ fn relaunch() {
+@@ -2491,11 +3102,8 @@ fn relaunch() {
      log::info!("restarting");
      #[cfg(windows)]
      {
@@ -17375,7 +17392,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
      }
      #[cfg(target_os = "linux")]
      {
-@@ -2543,6 +3154,112 @@ struct PlayingAs {
+@@ -2543,6 +3151,112 @@ struct PlayingAs {
  }
  
  
@@ -17488,7 +17505,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
  /// A restored window size can exceed the monitor (e.g. saved after maximizing),
  /// leaving the player bar partly off-screen. Once at startup, maximize instead.
  fn fit_window_to_monitor(ctx: &egui::Context) {
-@@ -2639,7 +3356,7 @@ pub use crate::model::shuffle;
+@@ -2639,7 +3353,7 @@ pub use crate::model::shuffle;
  /// can't change while running, and the check touches the disk, so it runs once.
  fn updatable() -> bool {
      static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -17497,7 +17514,7 @@ index 252e6b9639b34c48935b1d6c20c43a2a14d5a65d..85a9f348cd12516491d47c6aed45b4aa
  }
  
  pub fn fmt_time(secs: u32) -> String {
-@@ -2716,3 +3433,11 @@ mod session_tests {
+@@ -2716,3 +3430,11 @@ mod session_tests {
          assert!(pages::settings_hit(row, &words("")));
      }
  }
@@ -23570,7 +23587,7 @@ index 706e59a88c90836da19663c0cc8378896346c01d..b4cd6087ce7ba8665825b674a275b781
      }
  }
 diff --git a/src/ui/shell.rs b/src/ui/shell.rs
-index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f451ca9ee 100644
+index 96240d41c1c4e71d55a622e31abdf22e079851c7..5ee68f2b3109483bb082838b347ab4e3ac7a26e0 100644
 --- a/src/ui/shell.rs
 +++ b/src/ui/shell.rs
 @@ -3,9 +3,9 @@
@@ -24400,7 +24417,7 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
 +        let t = ((now - st.since) / FADE).clamp(0.0, 1.0);
 +        if t < 1.0 {
 +            ctx.request_repaint();
-         }
++        }
 +        let under = if t < 1.0 { st.prev.clone() } else { None };
 +        (theme::ease_in_out(t as f32), under)
 +    } else {
@@ -24414,7 +24431,7 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
 +            ctx.request_repaint();
 +        } else {
 +            ctx.request_repaint_after(std::time::Duration::from_millis(250));
-+        }
+         }
 +        // Nothing was up a moment ago (this page was reached from one without a wash).
 +        let alpha = if !recent { 0.0 } else { 1.0 - theme::ease_in_out(gone as f32) };
 +        (alpha, None)
@@ -24464,7 +24481,7 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
  }
  
  /// The blurred sleeve in three finishes: raw for the bars, which lay their own tint over
-@@ -933,50 +805,24 @@ fn frost_textures(app: &App, ctx: &egui::Context) -> Option<(egui::TextureHandle
+@@ -933,89 +805,36 @@ fn frost_textures(app: &App, ctx: &egui::Context) -> Option<(egui::TextureHandle
      Some(t)
  }
  
@@ -24524,13 +24541,25 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
 -        vgradient(ui.painter(), full, theme::panel(0.0), theme::panel(0.66));
 -        ui.interact(full, ui.id().with("player-strip"), Sense::hover());
 -    }
-     // Apple's floating player, measured off its own page: a 52 pt pill of its own width,
-     // centred and hung 20 pt above the bottom, with 16 pt of padding inside it and 11 pt
-     // between its groups. It is not a bar across the window.
-@@ -994,27 +840,22 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
-     let text_w = (full.width() - 40.0 - (PAD * 2.0 + ART + 8.0 + GAP + t_w + GAP + u_w)).clamp(60.0, 200.0);
-     let w = (PAD * 2.0 + ART + 8.0 + text_w + GAP + t_w + GAP + u_w).min(full.width() - 24.0);
-     let cap = Rect::from_center_size(pos2(full.center().x, full.bottom() - 20.0 - H / 2.0), vec2(w, H));
+-    // Apple's floating player, measured off its own page: a 52 pt pill of its own width,
+-    // centred and hung 20 pt above the bottom, with 16 pt of padding inside it and 11 pt
+-    // between its groups. It is not a bar across the window.
+-    const H: f32 = 52.0;
++    const H: f32 = 64.0;
+     const PAD: f32 = 16.0;
+-    const GAP: f32 = 11.0;
+-    const ART: f32 = 32.0;
++    const ART: f32 = 40.0;
+     let ctx = ui.ctx().clone();
+-    // The groups' own widths, so the pill closes around them rather than the window.
+     let tpitch = 38.0;
+-    let t_w = 4.0 * tpitch + 34.0;
+-    let upitch = 33.0;
+-    let u_w = if app.show_volume { 3.0 * upitch + 30.0 } else { 2.0 * upitch + 30.0 };
+-    // Titles take what the window leaves; Apple's own column is about 200 pt.
+-    let text_w = (full.width() - 40.0 - (PAD * 2.0 + ART + 8.0 + GAP + t_w + GAP + u_w)).clamp(60.0, 200.0);
+-    let w = (PAD * 2.0 + ART + 8.0 + text_w + GAP + t_w + GAP + u_w).min(full.width() - 24.0);
+-    let cap = Rect::from_center_size(pos2(full.center().x, full.bottom() - 20.0 - H / 2.0), vec2(w, H));
 -    // Apple's shadow: 0 10px 40px at 20% black.
 -    widgets::soft_shadow(ui, cap, H / 2.0, 40.0, 0.2);
 -    // Frosted glass, and grey glass at that: what moves under the pill is the song's
@@ -24550,27 +24579,20 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
 -        None => {
 -            vgradient(ui.painter(), cap, Color32::from_rgba_unmultiplied(grey.0, grey.1, grey.2, 150), Color32::from_rgba_unmultiplied(grey.0.saturating_sub(14), grey.1.saturating_sub(14), grey.2.saturating_sub(12), 150));
 -        }
+-    }
+-    ui.painter().rect_stroke(cap, H / 2.0, egui::Stroke::new(1.0, theme::glass(0.10)), egui::StrokeKind::Inside);
+-
++    let cap = Rect::from_min_max(pos2(full.left(), full.bottom() - H), full.right_bottom());
 +    // Where the swipe over the player is read (see `App::swipe_navigation`).
 +    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("bar-rect"), cap));
-+    // The same glass and shadow as the tab bar (`chrome_glass`): the song's light and
-+    // shade blurred behind, 78% dark over it. A white cover can no longer wash the pill
-+    // out, and both bars follow the song together.
-+    chrome_glass(app, ui, cap, H / 2.0);
++    chrome_glass(app, ui, cap, 0.0);
 +    // The pill itself, under every button: a right click on any bare part of it opens the
 +    // song menu, like a row's. Added first so the buttons, added later, keep their clicks.
 +    let pill = ui.interact(cap, ui.scope_id().with("bar-pill"), Sense::click());
-+    // Thin bars on either side of the capsule, moving with the audio level.
-+    if app.visualizer {
-+        let lvl = super::fx::level(&ctx, app.audio.status.level(), app.playing());
-+        // Not under the rail at the window's left, nor the window's own edge.
-+        let left_limit = full.left() + super::tabbar::PAGE_LEFT as f32 + 8.0;
-+        super::fx::visualizer(ui, cap.center().y, cap.left() - 16.0, left_limit, cap.right() + 16.0, full.right() - 24.0, lvl, ctx.input(|i| i.time));
-     }
--    ui.painter().rect_stroke(cap, H / 2.0, egui::Stroke::new(1.0, theme::glass(0.10)), egui::StrokeKind::Inside);
- 
      let status = app.audio.status.clone();
      // An Automix handoff keeps the outgoing song on this strip until the next one is
-@@ -1028,6 +869,20 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+     // the louder of the two.
+@@ -1028,23 +847,41 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
      let playing = app.playing();
      let accent = app.accent_color();
      let cy = cap.center().y;
@@ -24591,7 +24613,40 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
      // Left to right, as the reference reads: the transport hugging the pill's left, the
      // sleeve with its two lines of text in what lies between, and the marks that open
      // things at its right. Each group takes its own width and the pill closes around the
-@@ -1058,20 +913,24 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+     // groups, so no button floats in leftover space.
+-    // Apple keeps the volume at the very end of the group. Switched off, the marks that
+-    // remain slide into its place, so the group still closes against the capsule.
+-    let tail = cap.right() - PAD - 15.0;
+-    let (vo_x, q_x, ly_x, mo_x) = if app.show_volume {
+-        (tail, tail - upitch, tail - 2.0 * upitch, tail - 3.0 * upitch)
+-    } else {
+-        (tail, tail, tail - upitch, tail - 2.0 * upitch)
+-    };
+-    let t0 = cap.left() + PAD + 17.0;
+-    let (sh_x, pv_x, pl_x, nx_x, rp_x) = (t0, t0 + tpitch, t0 + 2.0 * tpitch, t0 + 3.0 * tpitch, t0 + 4.0 * tpitch);
+-    let cover = Rect::from_min_size(pos2(cap.left() + PAD + t_w + GAP, cy - ART / 2.0), Vec2::splat(ART));
+-    let text_l = cover.right() + 8.0;
++    let logo_c = pos2(cap.left() + PAD + 15.0, cy);
++    let lab_x = cap.left() + PAD + 30.0 + 12.0;
++    let lab_w = widgets::galley(ui, "Seven Music", theme::semibold(12.5), theme::text(), 200.0).size().x;
++    let lab_r = lab_x + lab_w + 18.0;
++    let t0 = lab_r + 30.0 + 17.0;
++    let (sh_x, pv_x, pl_x, nx_x) = (t0, t0 + tpitch, t0 + 2.0 * tpitch, t0 + 3.0 * tpitch);
++    let cover = Rect::from_min_size(pos2(nx_x + 17.0 + 28.0, cy - ART / 2.0), Vec2::splat(ART));
++    let text_w = (full.width() * 0.13).clamp(70.0, 180.0);
++    let text_l = cover.right() + 10.0;
+     let text_r = text_l + text_w;
++    let tail = cap.right() - PAD - 15.0;
++    let mo_x = tail;
++    let vo_x = if app.show_volume { tail - 36.0 } else { tail };
++    let time_r = vo_x - 15.0 - 14.0;
++    let time_w = 84.0;
++    let time_l = time_r - time_w;
++    let (sx0, sx1) = (text_r + 28.0, (time_l - 18.0).max(text_r + 60.0));
+     let ink = |h: f32| {
+         let c = theme::lerp_color(theme::text_dim(), theme::text(), h);
+         if enabled { c } else { c.gamma_multiply(0.45) }
+@@ -1058,20 +895,24 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
          named(resp, name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand)
      };
      let r = tbtn(ui, sh_x, "shuffle", "Shuffle");
@@ -24618,7 +24673,7 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
      let morph = theme::anim_bool(&ctx, "bar-play-morph", playing || app.buffering, 0.18);
      if app.buffering {
          let a = now as f32 * 6.0;
-@@ -1083,18 +942,19 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1083,37 +924,22 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
          // through a buffer, and a hard cut between the two weights flickers.
          let fg = ink(0.55 + 0.45 * h);
          if morph < 1.0 {
@@ -24641,27 +24696,49 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
      if r.clicked() && enabled {
          app.next();
      }
-@@ -1104,8 +964,9 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
-         Repeat::One => (glyphs::REPEAT_ONE, true),
-     };
-     let r = tbtn(ui, rp_x, "repeat", "Repeat");
-+    bar_menu(&r, &mut app.actions);
-     let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.12);
+-    let (glyph, on) = match app.queue.repeat {
+-        Repeat::Off => (glyphs::REPEAT, false),
+-        Repeat::All => (glyphs::REPEAT, true),
+-        Repeat::One => (glyphs::REPEAT_ONE, true),
+-    };
+-    let r = tbtn(ui, rp_x, "repeat", "Repeat");
+-    let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.12);
 -    glyphs::draw(ui, r.rect.center(), 22.5, glyph, if on { accent } else { ink(h) });
-+    glyphs::draw(ui, r.rect.center(), 22.5 * super::widgets::glass_key(ui, &r), glyph, if on { accent } else { ink(h) });
-     if r.clicked() {
-         app.queue.repeat = match app.queue.repeat {
-             Repeat::Off => Repeat::All,
-@@ -1138,7 +999,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+-    if r.clicked() {
+-        app.queue.repeat = match app.queue.repeat {
+-            Repeat::Off => Repeat::All,
+-            Repeat::All => Repeat::One,
+-            Repeat::One => Repeat::Off,
+-        };
+-    }
+-
+     // Seek: a thin line under the sleeve and titles, thicker while it has the pointer.
+     let held = hold.is_some();
+     let (total, mix) = match &hold {
+@@ -1138,18 +964,17 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
          Some((_, _, pos)) => *pos,
          None => status.position_smooth().as_secs_f32(),
      };
 -    let pos = app.seek_drag.unwrap_or(smooth).min(total.max(0.0));
+-    let seek_hit = Rect::from_min_max(pos2(text_l, cap.bottom() - 12.0), pos2(text_r, cap.bottom()));
 +    let pos = app.seek_drag.unwrap_or_else(|| app.seek_display(smooth)).min(total.max(0.0));
-     let seek_hit = Rect::from_min_max(pos2(text_l, cap.bottom() - 12.0), pos2(text_r, cap.bottom()));
++    let seek_hit = Rect::from_min_max(pos2(sx0, cy - 10.0), pos2(sx1, cy + 10.0));
      let sresp = ui.interact(seek_hit, ui.scope_id().with("bar-seek"), if held { Sense::hover() } else { Sense::click_and_drag() });
      let sresp = if total > 0.0 && !held { sresp.on_hover_cursor(egui::CursorIcon::PointingHand) } else { sresp };
-@@ -1165,6 +1026,21 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+     sresp.widget_info(|| egui::WidgetInfo::slider(total > 0.0 && !held, pos as f64, "Seek"));
+     let focus = theme::anim_bool(&ctx, "bar-seek-h", total > 0.0 && !held && (sresp.hovered() || sresp.dragged()), 0.15);
+-    let (sx0, sx1) = (text_l, text_r);
+     // Apple's capsule carries no progress line at all; this one stays a hairline glued to
+     // the bottom rim, so it reads as the pill's own edge and not an underline under the
+     // artist names, while seeking survives without breaking the reference's silence.
+-    let sy = cap.bottom() - 2.0;
+-    let thick = 1.5 + 2.0 * focus;
++    let sy = cy;
++    let thick = 3.0 + 2.0 * focus;
+     let line_r = Rect::from_min_max(pos2(sx0, sy - thick / 2.0), pos2(sx1, sy + thick / 2.0));
+     ui.painter().rect_filled(line_r, thick / 2.0, theme::glass(0.18));
+     // Automix's handoff window, tinted on the part still to play.
+@@ -1165,6 +990,21 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
          ui.painter().rect_filled(Rect::from_min_size(line_r.min, vec2(line_r.width() * frac, thick)), thick / 2.0, accent);
      }
      let at = |p: Pos2| (((p.x - sx0) / (sx1 - sx0)).clamp(0.0, 1.0) * total).max(0.0);
@@ -24683,7 +24760,7 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
  
      // Sleeve: the mark when nothing is playing; a click goes up into the player.
      match &track {
-@@ -1172,6 +1048,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1172,6 +1012,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
              widgets::paint_cover_xfade(ui, egui::Id::unique("player-bar-art"), cover, &t.thumbs, 6.0, 1.0);
              let ar = ui.interact(cover, ui.scope_id().with("bar-art"), Sense::click());
              let ar = named(ar, "Open now playing").on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -24691,15 +24768,17 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
              let ah = theme::anim_bool(&ctx, ar.id.with("h"), ar.hovered(), 0.15);
              if ah > 0.0 {
                  // egui has no blur of what's already drawn: frost the sleeve with a milky
-@@ -1194,14 +1071,16 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1194,14 +1035,16 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
      // the times, which take the same row so nothing overlaps.
      let (title, _) = match &track {
          Some(t) => (t.title.clone(), ()),
 -        None => ("BitChord".to_owned(), ()),
 +        None => ("Seven".to_owned(), ()),
      };
-     let fade = 1.0 - 0.7 * focus;
-     let afade = 1.0 - focus;
+-    let fade = 1.0 - 0.7 * focus;
+-    let afade = 1.0 - focus;
++    let fade = 1.0;
++    let afade = 1.0;
      let tr = text_at(ui, pos2(text_l, cy - 15.0), &title, theme::semibold(13.0), theme::with_alpha(theme::text(), fade), text_w);
      if let Some(t) = &track {
          let tre = ui.interact(tr, ui.scope_id().with("bar-title"), Sense::click());
@@ -24710,7 +24789,7 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
              app.actions.push(Action::OpenNowPlaying(true));
          }
      }
-@@ -1216,6 +1095,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1216,6 +1059,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
                  if resp.hovered() {
                      ui.painter().hline(r.x_range(), r.bottom(), egui::Stroke::new(1.0, theme::text_dim()));
                  }
@@ -24718,49 +24797,103 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
                  if resp.clicked() {
                      app.actions.push(Action::Open(Target::Artist(id.clone())));
                  }
-@@ -1261,6 +1141,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+@@ -1226,19 +1070,45 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+             }
+         }
+     }
+-    if focus > 0.0 && total > 0.0 {
+-        let col = theme::with_alpha(theme::text(), focus);
+-        let g = widgets::galley(ui, &fmt_time(pos as u32), theme::semibold(12.0), theme::text(), 80.0);
+-        ui.painter().galley(pos2(text_l, cy + 1.0), g, col);
+-        let left = fmt_time((total - pos).max(0.0) as u32);
+-        let g = widgets::galley(ui, &format!("-{left}"), theme::semibold(12.0), theme::text(), 80.0);
+-        ui.painter().galley(pos2(text_r - g.size().x, cy + 1.0), g, col);
++    // Left: the mark (About Seven) and the "Seven Music" label that raises the version card.
++    super::tabbar::logo(app, &ctx, Rect::from_center_size(logo_c, vec2(36.0, 36.0)));
++    let lab = Rect::from_min_max(pos2(lab_x - 6.0, cy - 14.0), pos2(lab_r, cy + 14.0));
++    let lr = ui.interact(lab, ui.scope_id().with("bar-label"), Sense::click());
++    let lr = named(lr, "Version").on_hover_cursor(egui::CursorIcon::PointingHand);
++    let card_id = egui::Id::new("ver-card");
++    let card_open = ctx.data(|d| d.get_temp::<bool>(card_id)).unwrap_or(false);
++    let lh = theme::anim_bool(&ctx, lr.id.with("h"), lr.hovered() || card_open, 0.15);
++    let lcol = theme::lerp_color(theme::text_dim(), theme::text(), lh);
++    ui.painter().text(pos2(lab_x, cy), egui::Align2::LEFT_CENTER, "Seven Music", theme::semibold(12.5), lcol);
++    let chev = pos2(lab_x + lab_w + 9.0, cy);
++    let d = if card_open { -1.0 } else { 1.0 };
++    ui.painter().add(egui::Shape::line(
++        vec![chev + vec2(-3.5, 1.5 * d), chev + vec2(0.0, -1.5 * d), chev + vec2(3.5, 1.5 * d)],
++        egui::Stroke::new(1.4, lcol),
++    ));
++    if lr.clicked() {
++        ctx.data_mut(|d| d.insert_temp(card_id, !card_open));
++    }
++    if card_open {
++        let card = Rect::from_min_size(pos2(lab_x - 6.0, cap.top() - 8.0 - 36.0), vec2(150.0, 36.0));
++        egui::Area::new(egui::Id::new("ver-card-area")).fixed_pos(card.min).order(egui::Order::Foreground).show(&ctx, |ui| {
++            ui.painter().rect_filled(card, 12.0, Color32::from_rgb(19, 19, 19));
++            ui.painter().rect_stroke(card, 12.0, egui::Stroke::new(1.0, Color32::from_white_alpha(22)), egui::StrokeKind::Inside);
++        });
++        // The version and what the updater is doing: a tap does what the note under the
++        // old logo did.
++        super::tabbar::update_note(app, &ctx, card);
++        if ctx.input(|i| i.pointer.primary_pressed()) {
++            let at = ctx.input(|i| i.pointer.interact_pos());
++            if at.is_some_and(|p| !card.contains(p) && !lab.contains(p)) {
++                ctx.data_mut(|d| d.insert_temp(card_id, false));
++            }
++        }
+     }
+ 
+-    // Right: the more menu, lyrics, up next and volume. Hovering the volume slides its
+-    // slider over the other three, as the strip's own reference does.
++    // Right: time, volume (its slider slides over the time) and the more menu.
+     let vol = app.audio.volume();
+-    let slider = Rect::from_min_max(pos2(mo_x - 15.0, cy - 10.0), pos2(q_x + 15.0, cy + 10.0));
++    let slider = Rect::from_min_max(pos2(vo_x - 15.0 - 110.0, cy - 10.0), pos2(vo_x - 15.0, cy + 10.0));
+     let band = Rect::from_min_max(slider.min - vec2(3.0, 4.0), pos2(vo_x + 15.0, cy + 14.0));
+     // Pointer position, not `rect_contains_pointer`: the window's own title-bar layers
+     // sit above this bar, so egui would report the pointer as being over them.
+@@ -1259,57 +1129,63 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+         named(resp, name).on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand)
+     };
      if reveal < 0.5 {
-         let queue_open = if app.np_open { app.np_tab == NpTab::UpNext } else { app.queue_open };
-         let r = rbtn(ui, q_x, "queue", "Up next");
-+        bar_menu(&r, &mut app.actions);
-         let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
-         glyphs::draw(ui, r.rect.center(), 20.0, glyphs::QUEUE, if queue_open { accent } else { ink(h) });
-         if r.clicked() {
-@@ -1268,13 +1149,11 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
-                 app.np_tab = if queue_open { NpTab::Art } else { NpTab::UpNext };
-             } else {
-                 app.queue_open = !app.queue_open;
+-        let queue_open = if app.np_open { app.np_tab == NpTab::UpNext } else { app.queue_open };
+-        let r = rbtn(ui, q_x, "queue", "Up next");
+-        let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
+-        glyphs::draw(ui, r.rect.center(), 20.0, glyphs::QUEUE, if queue_open { accent } else { ink(h) });
+-        if r.clicked() {
+-            if app.np_open {
+-                app.np_tab = if queue_open { NpTab::Art } else { NpTab::UpNext };
+-            } else {
+-                app.queue_open = !app.queue_open;
 -                if app.queue_open {
 -                    app.lyrics_open = false;
 -                }
-             }
-         }
-         let lyrics_on = super::nowplaying::lyrics_shown(app, &ctx) || app.lyrics_open;
-         let r = rbtn(ui, ly_x, "lyrics", "Lyrics");
-+        bar_menu(&r, &mut app.actions);
-         let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
-         glyphs::draw(ui, r.rect.center(), 20.0, if lyrics_on { glyphs::LYRICS } else { glyphs::LYRICS_OFF }, if lyrics_on { accent } else { ink(h) });
-         if r.clicked() {
-@@ -1282,31 +1161,23 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
-                 app.np_open = false;
-                 app.lyrics_open = false;
-             } else {
+-            }
+-        }
+-        let lyrics_on = super::nowplaying::lyrics_shown(app, &ctx) || app.lyrics_open;
+-        let r = rbtn(ui, ly_x, "lyrics", "Lyrics");
+-        let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
+-        glyphs::draw(ui, r.rect.center(), 20.0, if lyrics_on { glyphs::LYRICS } else { glyphs::LYRICS_OFF }, if lyrics_on { accent } else { ink(h) });
+-        if r.clicked() {
+-            if lyrics_on {
+-                app.np_open = false;
+-                app.lyrics_open = false;
+-            } else {
 -                // The words open beside the page, not over it.
 -                app.queue_open = false;
-+                // The words open beside the page, not over it; Up next is left alone.
-                 app.lyrics_open = true;
-                 super::nowplaying::force_lyrics(app, &ctx);
-             }
-         }
+-                app.lyrics_open = true;
+-                super::nowplaying::force_lyrics(app, &ctx);
+-            }
+-        }
 -        // What's heard, like Now playing's menu: a song version standing in for the video.
 -        let heard = if held { track.clone() } else { app.playing_track().cloned().or_else(|| track.clone()) };
 -        let liked = heard.as_ref().is_some_and(|t| app.liked.contains(&t.id));
-         let r = rbtn(ui, mo_x, "more", "More");
-         let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
-         glyphs::draw(ui, r.rect.center(), 20.0, glyphs::ELLIPSIS, ink(h));
-+        // The same full song menu as a right click on the bar, for the song heard.
-         let popup = egui::Popup::menu(&r);
-         let popup = if super::dev_var("YTM_MENU").is_some() { popup.open(now >= 12.0) } else { popup };
+-        let r = rbtn(ui, mo_x, "more", "More");
+-        let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
+-        glyphs::draw(ui, r.rect.center(), 20.0, glyphs::ELLIPSIS, ink(h));
+-        let popup = egui::Popup::menu(&r);
+-        let popup = if super::dev_var("YTM_MENU").is_some() { popup.open(now >= 12.0) } else { popup };
 -        popup
 -            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
 -            .show(|ui| {
@@ -24771,19 +24904,72 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
 -                {
 -                    app.actions.push(Action::Like(t, !liked));
 -                }
-+        if let Some(t) = &heard {
-+            widgets::menu_popup(popup, widgets::MENU_W, |ui| {
-+                widgets::song_menu(ui, t, heard_liked, None, None, &mut app.actions);
-+                widgets::pin_song_row(ui, t, &mut app.actions);
-             });
-+        }
+-            });
++        let txt = format!("{} / {}", fmt_time(pos.max(0.0) as u32), fmt_time(total.max(0.0) as u32));
++        let g = widgets::galley(ui, &txt, theme::regular(12.5), theme::text_dim(), time_w);
++        let at = pos2(time_r - g.size().x, cy - g.size().y / 2.0);
++        ui.painter().galley(at, g, theme::text_dim());
      } else {
          volume_slider(app, ui, slider, "bar");
      }
-@@ -1327,17 +1198,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
++    let r = rbtn(ui, mo_x, "more", "More");
++    let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
++    glyphs::draw(ui, r.rect.center(), 20.0, glyphs::ELLIPSIS, ink(h));
++    // Repeat, Up next and Lyrics live here, above the same full song menu as a right
++    // click on the bar, for the song heard.
++    let popup = egui::Popup::menu(&r);
++    let popup = if super::dev_var("YTM_MENU").is_some() { popup.open(now >= 12.0) } else { popup };
++    let repeat_txt = match app.queue.repeat {
++        Repeat::Off => "Repeat: off",
++        Repeat::All => "Repeat: all",
++        Repeat::One => "Repeat: one",
++    };
++    let repeat_glyph = if app.queue.repeat == Repeat::One { glyphs::REPEAT_ONE } else { glyphs::REPEAT };
++    let queue_open = if app.np_open { app.np_tab == NpTab::UpNext } else { app.queue_open };
++    let lyrics_on = super::nowplaying::lyrics_shown(app, &ctx) || app.lyrics_open;
++    let (mut do_repeat, mut do_queue, mut do_lyrics) = (false, false, false);
++    widgets::menu_popup(popup, widgets::MENU_W, |ui| {
++        do_repeat = widgets::menu_action_apple(ui, repeat_glyph, repeat_txt);
++        do_queue = widgets::menu_action_apple(ui, glyphs::QUEUE, if queue_open { "Hide up next" } else { "Up next" });
++        do_lyrics = widgets::menu_action_apple(ui, if lyrics_on { glyphs::LYRICS } else { glyphs::LYRICS_OFF }, if lyrics_on { "Hide lyrics" } else { "Lyrics" });
++        if let Some(t) = &heard {
++            ui.separator();
++            widgets::song_menu(ui, t, heard_liked, None, None, &mut app.actions);
++            widgets::pin_song_row(ui, t, &mut app.actions);
++        }
++    });
++    if do_repeat {
++        app.queue.repeat = match app.queue.repeat {
++            Repeat::Off => Repeat::All,
++            Repeat::All => Repeat::One,
++            Repeat::One => Repeat::Off,
++        };
++    }
++    if do_queue {
++        if app.np_open {
++            app.np_tab = if queue_open { NpTab::Art } else { NpTab::UpNext };
++        } else {
++            app.queue_open = !app.queue_open;
++        }
++    }
++    if do_lyrics {
++        if lyrics_on {
++            app.np_open = false;
++            app.lyrics_open = false;
++        } else {
++            // The words open beside the page, not over it; Up next is left alone.
++            app.lyrics_open = true;
++            super::nowplaying::force_lyrics(app, &ctx);
++        }
++    }
+     if app.show_volume {
+         let r = rbtn(ui, vo_x, "vol", if vol > 0.0 { "Mute" } else { "Unmute" });
+         let h = theme::anim_bool(&ctx, r.id.with("h"), r.hovered(), 0.15);
+@@ -1326,18 +1202,7 @@ pub fn player_bar(app: &mut App, ui: &mut Ui, now: f64, frosted: bool) {
+             toggle_mute(app, ui.ctx());
          }
      }
- 
+-
 -    if total > 0.0
 -        && let Some(p) = sresp.interact_pointer_pos()
 -    {
@@ -24799,7 +24985,7 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
  }
  
  /// The BitChord mark, white, fitted inside `r` (the sleeve slot when nothing plays).
-@@ -1346,10 +1207,10 @@ fn paint_mark(ui: &Ui, r: Rect) {
+@@ -1346,10 +1211,10 @@ fn paint_mark(ui: &Ui, r: Rect) {
  }
  
  /// The BitChord mark, fitted inside `r`, tinted `tint`.
@@ -24812,7 +24998,7 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
      let key = egui::Id::unique("bitchord-mark");
      let tex = match ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(key)) {
          Some(t) => t,
-@@ -1401,6 +1262,10 @@ fn volume_slider(app: &mut App, ui: &mut Ui, slider: Rect, salt: &str) {
+@@ -1401,6 +1266,10 @@ fn volume_slider(app: &mut App, ui: &mut Ui, slider: Rect, salt: &str) {
      ui.painter().rect_filled(track_r, 2.0, theme::glass(0.15));
      let fill = Rect::from_min_size(track_r.min, vec2(track_r.width() * vol, 4.0));
      ui.painter().rect_filled(fill, 2.0, theme::lerp_color(theme::text_dim(), theme::text(), vh));
@@ -24823,7 +25009,7 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
      if let Some(p) = vresp.interact_pointer_pos()
          && (vresp.dragged() || vresp.clicked())
      {
-@@ -1499,7 +1364,7 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str, close: bool) {
+@@ -1499,7 +1368,7 @@ pub fn queue_list(app: &mut App, ui: &mut Ui, salt: &str, close: bool) {
      let seed = app.queue_seed.as_deref() != Some(seed_key.as_str());
      let h = QUEUE_ROW_H + ui.spacing().item_spacing.y;
      let want = cur as f32 * h;
@@ -24832,7 +25018,7 @@ index 96240d41c1c4e71d55a622e31abdf22e079851c7..1a179c9c9e0ab36b8e15fc541105120f
      if seed {
          area = area.vertical_scroll_offset(want);
      }
-@@ -1616,15 +1481,38 @@ pub fn toast(app: &mut App, ctx: &egui::Context, now: f64) {
+@@ -1616,15 +1485,38 @@ pub fn toast(app: &mut App, ctx: &egui::Context, now: f64) {
          .fixed_pos(Pos2::new(screen.center().x, if screen.height() < 200.0 { screen.center().y + 22.0 } else { screen.bottom() - 104.0 } + 14.0 * (1.0 - t)))
          .show(ctx, |ui| {
              ui.set_opacity(t);
@@ -25027,10 +25213,10 @@ index 0000000000000000000000000000000000000000..c1373b3e0eb30bb1d0f97a1fed303935
 +}
 diff --git a/src/ui/tabbar.rs b/src/ui/tabbar.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..06983f08c283cf9a9f16e33e0a2c073cffc3bf23
+index 0000000000000000000000000000000000000000..37f428c5f65d59b31d5dad5cc06903be366c1f1f
 --- /dev/null
 +++ b/src/ui/tabbar.rs
-@@ -0,0 +1,834 @@
+@@ -0,0 +1,824 @@
 +//! The floating tab bar, after Mochy Music's Android navigation bar.
 +//!
 +//! A stadium of dark frosted glass hung above the player. One glyph per tab, outline
@@ -25192,22 +25378,17 @@ index 0000000000000000000000000000000000000000..06983f08c283cf9a9f16e33e0a2c073c
 +        .order(egui::Order::Middle)
 +        .show(ctx, |ui| bar(app, ui, room));
 +    cards(app, ctx, pos2(at.x, bottom));
-+    logo(app, ctx, screen);
-+    update_note(app, ctx, screen);
 +}
 +
 +/// The mark, flat at the window's bottom left beside the player; a tap opens Settings at its About Seven card.
-+fn logo(app: &mut App, ctx: &egui::Context, screen: Rect) {
-+    // Raised a little: the update note stands under it.
-+    let cell = Rect::from_center_size(pos2(screen.left() + EDGE + W / 2.0, screen.bottom() - 60.0), vec2(W, 40.0));
++pub fn logo(app: &mut App, ctx: &egui::Context, cell: Rect) {
 +    egui::Area::new(egui::Id::new("tab-bar-logo-area")).fixed_pos(cell.min).order(egui::Order::Middle).show(ctx, |ui| {
 +        let (rect, resp) = ui.allocate_exact_size(cell.size(), Sense::click());
 +        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
 +        let glow = theme::anim_bool(ui.ctx(), "tab-bar-logo-h", resp.hovered(), 0.15);
-+        // Black on light pages, white on dark ones.
-+        let on_light = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("pages-light"))).unwrap_or(false);
++        // White: the player bar it stands in is dark glass.
 +        let a = (200.0 + 55.0 * glow) as u8;
-+        let ink = if on_light { egui::Color32::from_black_alpha(a) } else { egui::Color32::from_white_alpha(a) };
++        let ink = egui::Color32::from_white_alpha(a);
 +        shell::mark(ui, Rect::from_center_size(rect.center(), vec2(30.0, 30.0)), ink);
 +        if resp.clicked() {
 +            // Seven quick taps open the hidden card. Each tap still opens About Seven at once.
@@ -25244,7 +25425,7 @@ index 0000000000000000000000000000000000000000..06983f08c283cf9a9f16e33e0a2c073c
 +/// Small print under the logo: the version number while nothing is going on. A tap checks for
 +/// updates: it reads "Checking…", then the result ("Up to date") for a moment, then goes back
 +/// to the version. A download in progress, or one ready to install, shows in its place.
-+fn update_note(app: &mut App, ctx: &egui::Context, screen: Rect) {
++pub fn update_note(app: &mut App, ctx: &egui::Context, cell: Rect) {
 +    use crate::update::State;
 +    use std::time::Duration;
 +    // The shortest time "Checking…" stays up, and how long the result stays after it.
@@ -25311,15 +25492,12 @@ index 0000000000000000000000000000000000000000..06983f08c283cf9a9f16e33e0a2c073c
 +            (text, false)
 +        }
 +    };
-+    let cell = Rect::from_center_size(pos2(screen.left() + EDGE + W / 2.0, screen.bottom() - 26.0), vec2(W, 26.0));
 +    let accent = app.accent_color();
 +    let mut tapped = false;
-+    egui::Area::new(egui::Id::new("tab-bar-update-area")).fixed_pos(cell.min).order(egui::Order::Middle).show(ctx, |ui| {
++    egui::Area::new(egui::Id::new("tab-bar-update-area")).fixed_pos(cell.min).order(egui::Order::Foreground).show(ctx, |ui| {
 +        let (rect, resp) = ui.allocate_exact_size(cell.size(), Sense::click());
 +        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Check for updates");
 +        let glow = theme::anim_bool(ui.ctx(), "tab-bar-update-h", resp.hovered(), 0.15);
-+        // Dark on light pages, white on dark ones, like the logo above.
-+        let on_light = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::new("pages-light"))).unwrap_or(false);
 +        let a = (140.0 + 90.0 * glow) as u8;
 +        // "Update available" breathes slowly, so it reads as waiting for you.
 +        let pulse = if matches!(state, State::Available { .. }) {
@@ -25330,8 +25508,6 @@ index 0000000000000000000000000000000000000000..06983f08c283cf9a9f16e33e0a2c073c
 +        };
 +        let ink = if ready {
 +            accent.gamma_multiply(pulse)
-+        } else if on_light {
-+            egui::Color32::from_black_alpha(a)
 +        } else {
 +            egui::Color32::from_white_alpha(a)
 +        };
