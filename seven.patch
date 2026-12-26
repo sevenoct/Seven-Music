@@ -17703,7 +17703,7 @@ index 249fb6f..41dcc26 100644
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9..85a9f34 100644
+index 252e6b9..5c941bf 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
 @@ -9,7 +9,18 @@ mod backdrop;
@@ -17996,16 +17996,20 @@ index 252e6b9..85a9f34 100644
      /// A Spotify `sp_dc` cookie typed in but not yet saved. Never written to storage, and
      /// cleared once it reaches the vault.
      sp_token: String,
-@@ -1181,7 +1362,7 @@ impl App {
+@@ -1181,7 +1362,11 @@ impl App {
      ) -> Self {
          let get = |k: &str| storage.and_then(|s| s.get_string(k));
          // Dev hook: YTM_FONT=<font name> tries a font without saving it.
 -        theme::set_font_choice(&dev_var("YTM_FONT").map(str::to_owned).or_else(|| get("font")).unwrap_or_default());
-+        theme::set_font_choice(&dev_var("YTM_FONT").map(str::to_owned).or_else(|| get("font")).unwrap_or_else(|| "Inter".to_owned()));
++        // SF Pro Display is the default. Inter was the one before it, so a saved "Inter" moves
++        // over once ("font_sfpro"); picking Inter again after that stays.
++        // An empty one is the removed "Theme's font" choice.
++        let saved = get("font").filter(|f| !f.is_empty() && (get("font_sfpro").is_some() || f != "Inter"));
++        theme::set_font_choice(&dev_var("YTM_FONT").map(str::to_owned).or(saved).unwrap_or_else(|| "SF Pro Display".to_owned()));
          let app_icon = crate::appicon::load(backend.data_dir());
          let wgpu_renderer = crate::renderer::load(backend.data_dir()) == crate::renderer::Renderer::Wgpu;
          // Isolated dev profiles must not rewrite the user's Start menu shortcut.
-@@ -1189,6 +1370,7 @@ impl App {
+@@ -1189,6 +1374,7 @@ impl App {
              crate::appicon::sync_shortcuts(app_icon, backend.data_dir());
          }
          crate::downloads::init(backend.data_dir(), &get("download_dir").unwrap_or_default());
@@ -18013,7 +18017,7 @@ index 252e6b9..85a9f34 100644
          crate::lastfm::init(backend.data_dir());
          let logged_in = backend.is_logged_in();
          // Before any request: a song started at launch (dev hooks) must see this setting.
-@@ -1235,6 +1417,7 @@ impl App {
+@@ -1235,6 +1421,7 @@ impl App {
              resume_counts: false,
              listened_at: 0,
              queue_checked: None,
@@ -18021,7 +18025,7 @@ index 252e6b9..85a9f34 100644
              was_focused: false,
              queue_source: None,
              play_pending: None,
-@@ -1322,10 +1505,12 @@ impl App {
+@@ -1322,10 +1509,12 @@ impl App {
              library_open: true,
              playlists_open: true,
              playlist_order: get("playlist_order").map(|v| v.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()).unwrap_or_default(),
@@ -18034,7 +18038,7 @@ index 252e6b9..85a9f34 100644
              sp_token: String::new(),
              keys: keys::Map::default(),
              keys_edit: None,
-@@ -1334,8 +1519,12 @@ impl App {
+@@ -1334,8 +1523,12 @@ impl App {
              jam_device: String::new(),
              jam_open: false,
              update_checked: None,
@@ -18048,7 +18052,7 @@ index 252e6b9..85a9f34 100644
              // First launch of a newer version than last time: show what changed.
              // YTM_WHATS_NEW=1 shows the card for this version regardless.
              whats_new: {
-@@ -1356,6 +1545,7 @@ impl App {
+@@ -1356,6 +1549,7 @@ impl App {
              media_cover: Default::default(),
              radio_pending: false,
              seek_drag: None,
@@ -18056,7 +18060,7 @@ index 252e6b9..85a9f34 100644
              art_key: None,
              frost_art: None,
              page_art: None,
-@@ -1387,15 +1577,84 @@ impl App {
+@@ -1387,15 +1581,84 @@ impl App {
              disable_direct_stream,
              background_art: None,
              art_changed: -10.0,
@@ -18144,7 +18148,7 @@ index 252e6b9..85a9f34 100644
              animated_artwork: get("animated_artwork").is_some_and(|v| v == "1"),
              show_best_part: get("show_best_part").is_none_or(|v| v == "1"),
              show_volume: get("show_volume").is_none_or(|v| v == "1"),
-@@ -1431,6 +1690,10 @@ impl App {
+@@ -1431,6 +1694,10 @@ impl App {
              wheel_pending: egui::Vec2::ZERO,
              wheel_mods: egui::Modifiers::NONE,
              np_open: false,
@@ -18155,7 +18159,7 @@ index 252e6b9..85a9f34 100644
              np_tab: if get("np_art").is_some_and(|v| v == "1") { NpTab::Art } else { NpTab::Lyrics },
              queue_open: false,
              lyrics_open: false,
-@@ -1438,6 +1701,7 @@ impl App {
+@@ -1438,6 +1705,7 @@ impl App {
              fullscreen: false,
              video_on: false,
              video: Default::default(),
@@ -18163,7 +18167,7 @@ index 252e6b9..85a9f34 100644
              // Off unless asked for: a clip comes from Spotify, so the listener opts in.
              show_canvas: get("show_canvas").is_some_and(|v| v == "1"),
              show_past_lines: get("show_past_lines").is_none_or(|v| v == "1"),
-@@ -1593,6 +1857,12 @@ impl App {
+@@ -1593,6 +1861,12 @@ impl App {
      fn nav_back(&mut self) {
          if self.np_open {
              self.np_open = false;
@@ -18176,7 +18180,7 @@ index 252e6b9..85a9f34 100644
          } else if let Some(p) = self.back.pop() {
              self.apple.clear();
              self.forward.push(std::mem::replace(&mut self.page, p));
-@@ -1600,6 +1870,234 @@ impl App {
+@@ -1600,6 +1874,234 @@ impl App {
          }
      }
  
@@ -18411,7 +18415,7 @@ index 252e6b9..85a9f34 100644
      fn nav_forward(&mut self) {
          if let Some(p) = self.forward.pop() {
              self.apple.clear();
-@@ -1702,6 +2200,19 @@ impl App {
+@@ -1702,6 +2204,19 @@ impl App {
          }
      }
  
@@ -18431,7 +18435,7 @@ index 252e6b9..85a9f34 100644
      /// Apple's shelves for one of its browse pages, asked once per visit: `path` is
      /// Apple's own (`gb/new`, `gb/search`), so each page keeps its storefront.
      fn ask_apple_feed(&mut self, path: &str) {
-@@ -1817,7 +2328,7 @@ impl App {
+@@ -1817,7 +2332,7 @@ impl App {
          // With the icon tint off, a preset that borrows the cover's colour keeps the app's
          // own red instead; a preset that names its own colour is untouched by the switch.
          let untinted = !self.icon_tint && self.look().accent == "cover";
@@ -18440,7 +18444,7 @@ index 252e6b9..85a9f34 100644
          if theme::light() {
              // A pale cover colour would barely show on light pages: deepen it.
              let luma = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
-@@ -1828,8 +2339,8 @@ impl App {
+@@ -1828,8 +2343,8 @@ impl App {
          c
      }
  
@@ -18451,7 +18455,7 @@ index 252e6b9..85a9f34 100644
      fn light_pages(&self, ctx: &egui::Context) -> bool {
          self.look().id == crate::preset::DEFAULT_ID && self.appearance.is_light(ctx)
      }
-@@ -1911,6 +2422,13 @@ impl App {
+@@ -1911,6 +2426,13 @@ impl App {
      }
  
      pub(crate) fn run_logic(&mut self, ctx: &egui::Context, now: f64, has_window: bool) {
@@ -18465,7 +18469,7 @@ index 252e6b9..85a9f34 100644
          let links = crate::deeplink::take();
          let reveal = crate::deeplink::take_show() || !links.is_empty();
          self.tray_window(ctx, reveal);
-@@ -1929,6 +2447,17 @@ impl App {
+@@ -1929,6 +2451,17 @@ impl App {
              m.set_playing(playing);
          }
          self.request_lyric_extras();
@@ -18483,7 +18487,7 @@ index 252e6b9..85a9f34 100644
          // Upload: files from the picker, or dropped onto the window.
          let mut files = self.picked_uploads.lock().unwrap().take().unwrap_or_default();
          files.extend(ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_owned()).filter(|p| !p.as_os_str().is_empty()).collect::<Vec<_>>()));
-@@ -1989,6 +2518,7 @@ impl App {
+@@ -1989,6 +2522,7 @@ impl App {
          }
          if has_window {
              fit_window_to_monitor(ctx);
@@ -18491,7 +18495,7 @@ index 252e6b9..85a9f34 100644
          }
          // Dev hook: YTM_MINI=<secs>[,<secs>…] switches between the mini player and the
          // full window at those times (YTM_MINI=1: the mini player after a second).
-@@ -2015,6 +2545,7 @@ impl App {
+@@ -2015,6 +2549,7 @@ impl App {
          self.sync_lastfm();
          self.sync_server_queue(ctx, now);
          self.tick_updates(ctx, now);
@@ -18499,7 +18503,7 @@ index 252e6b9..85a9f34 100644
          let np = widgets::NowPlaying {
              song: self.current_id().map(str::to_owned),
              source: self.queue_source.clone(),
-@@ -2040,20 +2571,43 @@ impl App {
+@@ -2040,20 +2575,43 @@ impl App {
                  ctx.request_repaint_after(Duration::from_millis(250));
              }
          } else if self.np_open && playing && !self.mini.busy() {
@@ -18546,7 +18550,7 @@ index 252e6b9..85a9f34 100644
          self.run_logic(ctx, ctx.input(|i| i.time), true);
      }
  
-@@ -2063,9 +2617,14 @@ impl eframe::App for App {
+@@ -2063,9 +2621,14 @@ impl eframe::App for App {
          }
          let ctx = ui.ctx().clone();
          self.shortcuts(&ctx);
@@ -18561,7 +18565,7 @@ index 252e6b9..85a9f34 100644
          self.sync_look();
          let look = self.look();
          // Now playing is dark; once it's most of the way up, so is the player bar under it.
-@@ -2096,7 +2655,9 @@ impl eframe::App for App {
+@@ -2096,7 +2659,9 @@ impl eframe::App for App {
          if dev_var("YTM_FULLSCREEN").and_then(|v| v.parse::<f64>().ok()).is_some_and(|t| now >= t) && !self.fullscreen {
              self.set_fullscreen(&ctx, true);
          }
@@ -18572,7 +18576,7 @@ index 252e6b9..85a9f34 100644
          theme::set_mode(&ctx, light);
          if self.chrome_applied.as_deref() != Some(look.id.as_str()) {
              self.apply_chrome(&ctx);
-@@ -2106,12 +2667,15 @@ impl eframe::App for App {
+@@ -2106,12 +2671,15 @@ impl eframe::App for App {
          // The full-screen player always keeps the sung lines: its sheet is the whole
          // picture, and the setting only trims the panels.
          ctx.data_mut(|d| d.insert_temp(egui::Id::unique("lyrics-past"), self.show_past_lines || self.fullscreen));
@@ -18589,7 +18593,7 @@ index 252e6b9..85a9f34 100644
          // The mini player, or nothing but the background while the window changes size.
          let layout = self.mini.layout(&ctx);
          // The strip's window is cut to the same corner as the artwork it frames; the
-@@ -2140,32 +2704,16 @@ impl eframe::App for App {
+@@ -2140,32 +2708,16 @@ impl eframe::App for App {
                  .exact_size(self.bar_height())
                  .frame(egui::Frame::new())
                  .show_separator_line(false)
@@ -18630,7 +18634,7 @@ index 252e6b9..85a9f34 100644
              let section = ui.available_rect_before_wrap();
              let q = theme::anim_bool(&ctx, "queue-drawer", self.queue_open && !self.np_open, 0.25);
              if q > 0.01 {
-@@ -2173,7 +2721,7 @@ impl eframe::App for App {
+@@ -2173,7 +2725,7 @@ impl eframe::App for App {
                      .exact_size(380.0 * q)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -18639,7 +18643,7 @@ index 252e6b9..85a9f34 100644
              }
              // The words of the song being played, beside the page: opening the lyrics
              // leaves what you were looking at where it was.
-@@ -2183,21 +2731,23 @@ impl eframe::App for App {
+@@ -2183,21 +2735,23 @@ impl eframe::App for App {
                      .exact_size(380.0 * l)
                      .frame(egui::Frame::new().fill(theme::panel(0.42)).inner_margin(egui::Margin::symmetric(14, 16)))
                      .show_separator_line(false)
@@ -18667,7 +18671,7 @@ index 252e6b9..85a9f34 100644
                      pages::page(self, ui, now);
                  });
              // The player: a frosted strip over the bottom of the main section, above the
-@@ -2208,9 +2758,17 @@ impl eframe::App for App {
+@@ -2208,9 +2762,17 @@ impl eframe::App for App {
                  .order(egui::Order::Middle)
                  .show(&ctx, |ui| {
                      ui.scope_builder(egui::UiBuilder::new().max_rect(strip).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
@@ -18685,7 +18689,7 @@ index 252e6b9..85a9f34 100644
          }
          if np > 0.001 {
              let pages = theme::set_mode(&ctx, false);
-@@ -2221,17 +2779,37 @@ impl eframe::App for App {
+@@ -2221,17 +2783,37 @@ impl eframe::App for App {
          lyrics_share::show(&ctx, &mut self.lyrics_share);
          notes::card(self, &ctx);
          notes::dialog(self, &ctx);
@@ -18724,7 +18728,7 @@ index 252e6b9..85a9f34 100644
  
          if dev_var("YTM_THEME_TOUR").is_some() {
              self.theme_tour(&ctx, now);
-@@ -2374,6 +2952,7 @@ impl eframe::App for App {
+@@ -2374,6 +2956,7 @@ impl eframe::App for App {
              }
          }
          storage.set_string("playlist_order", self.playlist_order.join("\n"));
@@ -18732,8 +18736,11 @@ index 252e6b9..85a9f34 100644
          storage.set_string("hidden_playlists", self.hidden_playlists.iter().cloned().collect::<Vec<_>>().join("\n"));
          storage.set_string("fav_artists", self.fav_artists.iter().cloned().collect::<Vec<_>>().join("\n"));
          // Pretend versions (dev hook) mustn't decide the real "what's new".
-@@ -2392,7 +2971,42 @@ impl eframe::App for App {
+@@ -2390,9 +2973,45 @@ impl eframe::App for App {
+         }
+         if dev_var("YTM_FONT").is_none() {
              storage.set_string("font", theme::font_choice());
++            storage.set_string("font_sfpro", "1".to_owned());
          }
          storage.set_string("anim_bg", b(self.anim_bg));
 -        storage.set_string("page_blobs", b(self.page_blobs));
@@ -18776,7 +18783,7 @@ index 252e6b9..85a9f34 100644
          storage.set_string("reactive_bg", b(self.reactive_bg));
          storage.set_string("disable_blur", b(self.disable_blur));
          storage.set_string("animated_artwork", b(self.animated_artwork));
-@@ -2491,11 +3105,8 @@ fn relaunch() {
+@@ -2491,11 +3110,8 @@ fn relaunch() {
      log::info!("restarting");
      #[cfg(windows)]
      {
@@ -18790,7 +18797,7 @@ index 252e6b9..85a9f34 100644
      }
      #[cfg(target_os = "linux")]
      {
-@@ -2543,6 +3154,112 @@ struct PlayingAs {
+@@ -2543,6 +3159,112 @@ struct PlayingAs {
  }
  
  
@@ -18903,7 +18910,7 @@ index 252e6b9..85a9f34 100644
  /// A restored window size can exceed the monitor (e.g. saved after maximizing),
  /// leaving the player bar partly off-screen. Once at startup, maximize instead.
  fn fit_window_to_monitor(ctx: &egui::Context) {
-@@ -2639,7 +3356,7 @@ pub use crate::model::shuffle;
+@@ -2639,7 +3361,7 @@ pub use crate::model::shuffle;
  /// can't change while running, and the check touches the disk, so it runs once.
  fn updatable() -> bool {
      static UPDATABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -18912,7 +18919,7 @@ index 252e6b9..85a9f34 100644
  }
  
  pub fn fmt_time(secs: u32) -> String {
-@@ -2716,3 +3433,11 @@ mod session_tests {
+@@ -2716,3 +3438,11 @@ mod session_tests {
          assert!(pages::settings_hit(row, &words("")));
      }
  }
@@ -21877,7 +21884,7 @@ index 0000000..26bca40
 +    wide(ui, crate::i18n::t("Start listening"), true)
 +}
 diff --git a/src/ui/pages.rs b/src/ui/pages.rs
-index 899a3c7..890e069 100644
+index 899a3c7..c7b3fa3 100644
 --- a/src/ui/pages.rs
 +++ b/src/ui/pages.rs
 @@ -7,6 +7,7 @@ use egui::{Align2, Color32, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
@@ -24235,8 +24242,17 @@ index 899a3c7..890e069 100644
                      Err(e) => (false, format!("Didn't connect: {e:#}")),
                  };
                  *slot.lock().unwrap() = Some(Some(out));
-@@ -3841,10 +5385,10 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
-     let btn = dropdown_button(ui, if current.is_empty() { "Theme's font" } else { &current }, 220.0, "Font");
+@@ -3834,17 +5378,17 @@ pub(super) fn paint_app_icon(ui: &Ui, v: &crate::appicon::Variant, rect: Rect) {
+     egui::Image::from_bytes(format!("bytes://app-icon/{}-{}.png", v.id, png.len()), png).paint_at(ui, rect);
+ }
+ 
+-/// The font setting: the theme's own, a bundled face, or one installed on this PC.
++/// The font setting: a bundled face, or one installed on this PC.
+ /// Returns the new choice ("" for the theme's).
+ fn font_picker(ui: &mut Ui) -> Option<String> {
+     let current = theme::font_choice();
+-    let btn = dropdown_button(ui, if current.is_empty() { "Theme's font" } else { &current }, 220.0, "Font");
++    let btn = dropdown_button(ui, &current, 220.0, "Font");
      let just_opened = btn.clicked();
      let mut picked = None;
 -    egui::Popup::menu(&btn).show(|ui| {
@@ -24248,7 +24264,15 @@ index 899a3c7..890e069 100644
              ui.add_space(4.0);
              let mut row = |ui: &mut Ui, label: &str, value: &str| {
                  let on = current.eq_ignore_ascii_case(value);
-@@ -3889,43 +5433,64 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
+@@ -3857,7 +5401,6 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
+                     ui.close();
+                 }
+             };
+-            row(ui, "Theme's font", "");
+             for name in theme::BUNDLED_FONTS {
+                 row(ui, name, name);
+             }
+@@ -3889,43 +5432,64 @@ fn font_picker(ui: &mut Ui) -> Option<String> {
  
  const SYSTEM_DEFAULT: &str = "Windows default";
  
@@ -24337,7 +24361,7 @@ index 899a3c7..890e069 100644
  }
  
  /// A dropdown's closed state: the chosen value and a chevron on a glass pill.
-@@ -3935,7 +5500,7 @@ pub(super) fn dropdown_button(ui: &mut Ui, value: &str, width: f32, name: &str)
+@@ -3935,7 +5499,7 @@ pub(super) fn dropdown_button(ui: &mut Ui, value: &str, width: f32, name: &str)
      let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
      let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered() || open, 0.12);
      ui.painter().rect_filled(rect, 10.0, theme::glass(0.08 + 0.05 * h));
@@ -24346,7 +24370,7 @@ index 899a3c7..890e069 100644
      let glyph = if open { theme::icon::CHEVRON_UP } else { theme::icon::CHEVRON_DOWN };
      widgets::icon_at(ui, pos2(rect.right() - 18.0, rect.center().y), glyph, 15.0, theme::lerp_color(theme::text_dim(), theme::text(), h));
      resp
-@@ -3950,7 +5515,7 @@ pub(super) fn option_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Resp
+@@ -3950,7 +5514,7 @@ pub(super) fn option_row(ui: &mut Ui, label: &str, selected: bool) -> egui::Resp
          ui.painter().rect_filled(rect, 8.0, theme::glass(0.05 * selected as u8 as f32 + 0.08 * h));
      }
      let font = if selected { theme::semibold(14.0) } else { theme::regular(14.0) };
@@ -24355,7 +24379,7 @@ index 899a3c7..890e069 100644
      if selected {
          widgets::icon_at(ui, pos2(rect.right() - 16.0, rect.center().y), theme::icon::CHECK, 15.0, theme::text());
      }
-@@ -3972,34 +5537,83 @@ pub(super) fn thousands(n: u64) -> String {
+@@ -3972,34 +5536,83 @@ pub(super) fn thousands(n: u64) -> String {
  
  /// Small heading above a settings card, with an optional value on the right.
  pub(super) fn section_label(ui: &mut Ui, title: &str, value: Option<&str>) {
@@ -24446,7 +24470,7 @@ index 899a3c7..890e069 100644
  }
  
  pub(super) fn settings_card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
-@@ -4024,8 +5638,8 @@ pub(super) fn setting_row(ui: &mut Ui, title: &str, desc: Option<&str>, control:
+@@ -4024,8 +5637,8 @@ pub(super) fn setting_row(ui: &mut Ui, title: &str, desc: Option<&str>, control:
      }
      let w = ui.available_width();
      let text_w = (w - 230.0).max(200.0);
@@ -24457,7 +24481,7 @@ index 899a3c7..890e069 100644
      let text_h = title_g.size().y + desc_g.as_ref().map_or(0.0, |g| g.size().y + 3.0);
      let h = (text_h + 26.0).max(58.0);
      let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-@@ -4048,8 +5662,8 @@ pub(super) fn open_row(ui: &mut Ui, title: &str, desc: &str) -> bool {
+@@ -4048,8 +5661,8 @@ pub(super) fn open_row(ui: &mut Ui, title: &str, desc: &str) -> bool {
      }
      let w = ui.available_width();
      let text_w = (w - 230.0).max(200.0);
@@ -24468,7 +24492,7 @@ index 899a3c7..890e069 100644
      let text_h = title_g.size().y + desc_g.size().y + 3.0;
      let (rect, resp) = ui.allocate_exact_size(vec2(w, (text_h + 26.0).max(58.0)), Sense::click());
      let resp = named(resp, title).on_hover_cursor(egui::CursorIcon::PointingHand);
-@@ -4088,31 +5702,36 @@ pub(super) fn toggle_at(ui: &mut Ui, rect: Rect, on: bool, id: egui::Id, name: &
+@@ -4088,31 +5701,36 @@ pub(super) fn toggle_at(ui: &mut Ui, rect: Rect, on: bool, id: egui::Id, name: &
      let resp = ui.interact(rect, id, Sense::click());
      resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), on, name));
      let resp = resp.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -24516,7 +24540,7 @@ index 899a3c7..890e069 100644
      let old = *v;
      if let Some(p) = resp.interact_pointer_pos()
          && (resp.dragged() || resp.clicked())
-@@ -4126,19 +5745,29 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
+@@ -4126,19 +5744,29 @@ fn seconds_slider(ui: &mut Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>
      let value = *v;
      resp.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), value as f64, name));
      let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);

@@ -1916,3 +1916,11 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] potoken.rs: cache token 1 jam (maks 200), dikosongkan saat jalur PO gagal.
 - [x] cargo test 337 lolos di Linux. Jalur PO ke YouTube asli belum terkonfirmasi: minta seven.log.
 - Sengaja belum: token akun login, pemutar cadangan lain, SABR (tunggu bukti dari log).
+
+## Sesi 26 Des (lanjutan 4): font bawaan SF Pro Display
+- [x] ui/mod.rs: bawaan "SF Pro Display"; pengguna tersimpan "Inter" dipindah sekali (key `font_sfpro`). Pilihan font lain tidak diubah. File font sudah ada di assets (tidak menambah baru).
+- cargo test 337 lolos di Linux; tampilan belum dites di Windows.
+
+## Sesi 26 Des (lanjutan 5): opsi Theme's font dihapus
+- [x] pages.rs font_picker: baris "Theme's font" dihapus; pilihan tersimpan kosong -> SF Pro Display (ui/mod.rs). Akibatnya font bawaan tiap preset tidak dipakai lagi (font yang sama masih bisa dipilih manual). Inter tetap ada.
+- cargo test 337 lolos di Linux; tampilan belum dites.

@@ -1,3 +1,9 @@
+## SF Pro Display is the default font
+
+- New installs start in SF Pro Display. If you were on Inter, the update moves you to SF Pro Display once; you can pick Inter again in Settings > Appearance and it stays.
+- The "Theme's font" choice is gone from Settings > Appearance > Font; anyone who had it now gets SF Pro Display.
+- Other font choices are not touched.
+
 ## Opus again where songs were being cut off (experimental)
 
 - Where YouTube stops a song after its first 1 MiB, Seven now first tries the web player with a PO token, made in a hidden WebView. That gives Opus, and lets downloads complete.
