@@ -6608,7 +6608,7 @@ index b0afd9a7bda33a5fe066fedadd2cfa9b4c865c68..cc9e2a14c46c167312dcddc422421e16
                  let v = slider_gain(&status, v);
                  player.set_volume(v * norm_gain(&status, shared.as_deref()));
 diff --git a/src/backend.rs b/src/backend.rs
-index d672c5905387d4a3f55f20dcd8ad72cd8dff8038..775e3ed4035d453484599819529310affd049e59 100644
+index d672c5905387d4a3f55f20dcd8ad72cd8dff8038..aa131b9f6fd28328dcfac5d15e5965bee2eec8d5 100644
 --- a/src/backend.rs
 +++ b/src/backend.rs
 @@ -194,7 +194,7 @@ impl Req {
@@ -6702,12 +6702,22 @@ index d672c5905387d4a3f55f20dcd8ad72cd8dff8038..775e3ed4035d453484599819529310af
      }
  
      /// The clip YouTube Music holds for a song that is not itself a video: the video
-@@ -1887,7 +1906,12 @@ impl Backend {
+@@ -1887,7 +1906,22 @@ impl Backend {
              }
          }
          let opus = if best { stream::Format::Aac } else { stream::Format::Opus };
 -        match self.resolve_from(Source::VisionOs, video_id, opus, None).await {
-+        let vision = match self.resolve_from(Source::VisionOs, video_id, opus, None).await {
++        let mut first_try = self.resolve_from(Source::VisionOs, video_id, opus, None).await;
++        // A visitor ID YouTube has flagged gives streams that stop after the first blocks:
++        // ask for a fresh one and try once more before leaving visionOS.
++        if let Ok(s) = &first_try
++            && !self.plays_past_first_blocks(s).await
++            && self.api.visitor_data(true).await.is_ok()
++        {
++            log::info!("{video_id}: the visionOS stream stops early; trying again with a new visitor ID");
++            first_try = self.resolve_from(Source::VisionOs, video_id, opus, None).await;
++        }
++        let vision = match first_try {
 +            Ok(s) if self.plays_past_first_blocks(&s).await => Ok(s),
 +            Ok(_) => Err(anyhow::anyhow!("googlevideo cuts the stream off after its first blocks (HTTP 403)")),
 +            Err(e) => Err(e),
@@ -6716,7 +6726,7 @@ index d672c5905387d4a3f55f20dcd8ad72cd8dff8038..775e3ed4035d453484599819529310af
              Ok(s) => Ok((Source::VisionOs, s)),
              Err(first) => {
                  // The visionOS player refuses some songs outright (age-gated, or marked as
-@@ -2024,6 +2048,26 @@ impl Backend {
+@@ -2024,6 +2058,26 @@ impl Backend {
          }
      }
  
@@ -11048,10 +11058,22 @@ index b8f7c53f0b481e64cda229e7a9a4ba82dae4f505..062ef68c814b1a11f65ad3535ddf6fe9
              accent: "cover".into(),
              ..Default::default()
 diff --git a/src/proxy.rs b/src/proxy.rs
-index 93d397a75b51b6a3e83bcdad6984829b1e18c370..93427e6c600b3e1892755717260c9b8241878c4b 100644
+index 93d397a75b51b6a3e83bcdad6984829b1e18c370..037e7c155e888668d4902b90f94da86316c372c7 100644
 --- a/src/proxy.rs
 +++ b/src/proxy.rs
-@@ -371,7 +371,7 @@ async fn socks5(s: &mut TcpStream, p: &url::Url, host: &str, port: u16) -> anyho
+@@ -153,7 +153,10 @@ fn build_for(n: u32) -> reqwest::Client {
+         }
+         _ => apply(reqwest::Client::builder()),
+     };
+-    b.connect_timeout(Duration::from_secs(if active().resolve().is_some() { 15 } else { 5 }))
++    // rustls, like the Android build (which plays fine): googlevideo has started answering
++    // 403 to every block past the first ones on the Windows stack's handshake signature.
++    b.use_rustls_tls()
++        .connect_timeout(Duration::from_secs(if active().resolve().is_some() { 15 } else { 5 }))
+         .pool_idle_timeout(Duration::from_secs(30))
+         // A server that stops sending mid-response; streams have their own, tighter check.
+         .read_timeout(Duration::from_secs(30))
+@@ -371,7 +374,7 @@ async fn socks5(s: &mut TcpStream, p: &url::Url, host: &str, port: u16) -> anyho
              s.read_exact(&mut reply).await?;
              anyhow::ensure!(reply[1] == 0, "the SOCKS proxy rejected the username or password");
          }
@@ -11060,7 +11082,7 @@ index 93d397a75b51b6a3e83bcdad6984829b1e18c370..93427e6c600b3e1892755717260c9b82
      }
      let mut req = vec![5, 1, 0, 3, host.len() as u8];
      req.extend(host.as_bytes());
-@@ -464,8 +464,8 @@ pub async fn test(s: &Setting) -> anyhow::Result<Duration> {
+@@ -464,8 +467,8 @@ pub async fn test(s: &Setting) -> anyhow::Result<Duration> {
      // Reaching YouTube isn't enough: where the proxy comes out, YouTube Music must be offered.
      if !crate::ytmapi::offered_through(&http).await {
          let tor = s.resolve().is_some_and(|p| p.scheme().starts_with("socks") && p.username().is_empty());

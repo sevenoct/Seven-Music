@@ -9,6 +9,7 @@
 ## Songs that start and go silent
 
 - When YouTube cuts a song's stream off after its first seconds (the song starts, goes silent and the spinner turns), Seven now notices before playing and tries the next way of playing the song instead of getting stuck.
+- YouTube Music and its streams now connect the way the Android app does (rustls instead of the Windows system stack), which YouTube was cutting off partway through a song on some PCs.
 
 ## Download a whole album or playlist
 

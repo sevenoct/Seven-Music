@@ -1873,3 +1873,13 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Permintaan user (26 Des 2026): default Search jadi S; mengetik S di kotak cari Settings malah membuka pencarian lagu.
 - [x] `keys.rs`: default Search `S`, guard `NotTyping`; di `pressed()` Search yang terikat tombol polos (tanpa Ctrl/Alt) selalu diperlakukan `NotTyping` (penyebab bug: guard `Anywhere` tetap aktif saat mengetik). Tes default diperbarui. Pengguna lama yang tidak mengubah tombol ini ikut pindah dari Ctrl F ke S (yang sudah mengubah sendiri tetap).
 - [ ] Belum dikompil. Cek: S di luar kotak membuka Search; S di kotak cari Settings hanya mengetik; Settings > Keyboard menampilkan S.
+
+## Sesi 58ff-b (tambahan: visitor ID baru sebelum meninggalkan visionOS)
+- Laporan user: hotspot HP dan WARP mati tetap sama; Android lancar -> dugaan visitor ID tersimpan di Windows ditandai YouTube.
+- [x] `backend.rs::resolve`: bila probe 403, `visitor_data(true)` lalu coba visionOS sekali lagi; baru bila masih 403 pindah ke web player/yt-dlp.
+- [ ] Belum dikompil. Log yang dicari: "trying again with a new visitor ID".
+
+## Sesi 58ff-c (TLS rustls untuk klien YouTube)
+- Log baru user: data aplikasi diganti nama (baru, sebelum dan sesudah login) tetap 403; Android lancar; hotspot dan WARP mati sama. Beda yang ditemukan: Android memakai `rustls-tls-webpki-roots`, PC `default-tls` (schannel di Windows). Preseden di repo: Genius menolak tanda tangan handshake schannel (lyrics.rs memakai `use_rustls_tls()`).
+- [x] `proxy.rs::build_for`: `.use_rustls_tls()` pada klien bersama YouTube/stream (fitur `rustls-tls-native-roots` sudah aktif di Cargo.toml, jadi sertifikat sistem tetap dipakai).
+- [ ] Belum dikompil dan ini masih DUGAAN. Cek: lagu bermasalah kini tanpa 403; proxy/VPN perusahaan masih jalan (akar sertifikat sistem).
