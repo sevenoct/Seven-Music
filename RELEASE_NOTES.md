@@ -2,6 +2,7 @@
 
 - Where YouTube stops a song after its first 1 MiB, Seven now first tries the web player with a PO token, made in a hidden WebView. That gives Opus, and lets downloads complete.
 - If that doesn't work, it falls back to the AAC 128 HLS stream as before.
+- After a failure the PO token route rests for 5 minutes and is then tried again, and tokens are reused for up to an hour.
 
 ## Pick your theme on first launch
 

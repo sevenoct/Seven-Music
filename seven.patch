@@ -6656,7 +6656,7 @@ index b0afd9a..cc9e2a1 100644
                  let v = slider_gain(&status, v);
                  player.set_volume(v * norm_gain(&status, shared.as_deref()));
 diff --git a/src/backend.rs b/src/backend.rs
-index d672c59..25cc9cb 100644
+index d672c59..3cc4389 100644
 --- a/src/backend.rs
 +++ b/src/backend.rs
 @@ -194,7 +194,7 @@ impl Req {
@@ -6685,8 +6685,8 @@ index d672c59..25cc9cb 100644
      hq: Arc<std::sync::atomic::AtomicBool>,
 +    /// YouTube refused the visionOS file streams here: songs play from HLS this session.
 +    visionos_hls: Arc<std::sync::atomic::AtomicBool>,
-+    /// The PO token route failed here: not tried again this session.
-+    po_off: Arc<std::sync::atomic::AtomicBool>,
++    /// When the PO token route last failed: it rests for `PO_REST` before the next try.
++    po_failed: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
      /// The listener's hi-res addons, in the order their links were given.
      hires: Arc<std::sync::RwLock<Vec<Arc<hires::Client>>>>,
      /// Ask the addons for Dolby Atmos renditions when they offer one.
@@ -6695,7 +6695,7 @@ index d672c59..25cc9cb 100644
              log::warn!("proxy relay: {e:#}");
          }
 -        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), disable_direct: Default::default(), reverted: Default::default(), songs: Default::default(), videos: Default::default() };
-+        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), visionos_hls: Default::default(), po_off: Default::default(), hires: Default::default(), atmos: Default::default(), disable_direct: Default::default(), reverted: Default::default(), songs: Default::default(), videos: Default::default() };
++        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), visionos_hls: Default::default(), po_failed: Default::default(), hires: Default::default(), atmos: Default::default(), disable_direct: Default::default(), reverted: Default::default(), songs: Default::default(), videos: Default::default() };
          backend.keep_signed_in();
          Ok(backend)
      }
@@ -6807,7 +6807,7 @@ index d672c59..25cc9cb 100644
 +                log::warn!("visionOS file streams are refused here; using another route from now on");
 +            }
 +            if source == Source::WebPo && buffer.refused() {
-+                this.po_off.store(true, Ordering::Relaxed);
++                this.po_refused();
 +            }
 +        });
          Ok(shared)
@@ -6861,21 +6861,26 @@ index d672c59..25cc9cb 100644
              Ok(s) => Ok((Source::VisionOs, s)),
              Err(first) => {
                  // The visionOS player refuses some songs outright (age-gated, or marked as
-@@ -1911,6 +1961,30 @@ impl Backend {
+@@ -1911,6 +1961,35 @@ impl Backend {
          }
      }
  
++    fn po_refused(&self) {
++        *self.po_failed.lock().unwrap() = Some(std::time::Instant::now());
++        crate::potoken::forget();
++    }
++
 +    /// For when the visionOS file URLs are cut off: the web player with a PO token, else
 +    /// (not for downloads, which are saved as one file) the visionOS HLS segments.
 +    async fn uncut_stream(&self, video_id: &str, best: bool) -> Option<(Source, ResolvedStream)> {
-+        if !self.po_off.load(Ordering::Relaxed) {
++        if self.po_failed.lock().unwrap().is_none_or(|at| at.elapsed() >= PO_REST) {
 +            let format = if best { stream::Format::Aac } else { stream::Format::Opus };
 +            match self.resolve_from(Source::WebPo, video_id, format, None).await {
 +                Ok(s) if self.plays_past_first_blocks(&s).await => return Some((Source::WebPo, s)),
 +                Ok(_) => log::warn!("{video_id}: PO token stream is cut off too"),
 +                Err(e) => log::warn!("{video_id}: PO token route failed ({e:#})"),
 +            }
-+            self.po_off.store(true, Ordering::Relaxed);
++            self.po_refused();
 +        }
 +        if best {
 +            return None;
@@ -6892,7 +6897,7 @@ index d672c59..25cc9cb 100644
      /// `format`: the container the caller needs (the visionOS player picks Opus or AAC
      /// from it). The hi-res source re-resolves by searching for `track` again.
      async fn resolve_from(&self, source: Source, video_id: &str, format: stream::Format, track: Option<&Track>) -> anyhow::Result<ResolvedStream> {
-@@ -1924,9 +1998,27 @@ impl Backend {
+@@ -1924,9 +2003,27 @@ impl Backend {
              info: None,
              ranging: stream::Ranging::Query,
              data: None,
@@ -6920,7 +6925,7 @@ index d672c59..25cc9cb 100644
              Source::WebMusic => {
                  if let Some(session) = self.api.account() {
                      match session.audio_stream(&self.http(), &self.jsc, video_id).await {
-@@ -1947,7 +2039,7 @@ impl Backend {
+@@ -1947,7 +2044,7 @@ impl Backend {
                  // Cookies Google replaced while yt-dlp used the session.
                  self.api.keep(&session, s.replaced.iter().map(String::as_str));
                  // yt-dlp's JSON doesn't carry YouTube's loudness figure.
@@ -6929,7 +6934,7 @@ index d672c59..25cc9cb 100644
              }
              Source::HiRes => {
                  let track = track.ok_or_else(|| anyhow::anyhow!("no song to look up"))?;
-@@ -1977,6 +2069,7 @@ impl Backend {
+@@ -1977,6 +2074,7 @@ impl Backend {
              info: Some(found.info),
              ranging: stream::Ranging::Header,
              data: found.data,
@@ -6937,7 +6942,7 @@ index d672c59..25cc9cb 100644
          })
      }
  
-@@ -2024,6 +2117,26 @@ impl Backend {
+@@ -2024,6 +2122,26 @@ impl Backend {
          }
      }
  
@@ -6964,7 +6969,7 @@ index d672c59..25cc9cb 100644
      async fn visionos_stream(&self, video_id: &str, opus: bool) -> anyhow::Result<innertube::Stream> {
          let vd = self.api.visitor_data(false).await?;
          match innertube::audio_stream(&self.http(), video_id, &vd, opus).await {
-@@ -2159,7 +2272,7 @@ impl Backend {
+@@ -2159,7 +2277,7 @@ impl Backend {
              let shared = Shared::new(s.size, s.duration_ms, s.loudness_db, s.format.clone(), s.info.clone(), false);
              self.rt.spawn(stream::download(
                  self.http(),
@@ -6973,7 +6978,7 @@ index d672c59..25cc9cb 100644
                  s.user_agent,
                  shared.clone(),
                  Some(self.refresher(source, &video_id, s.format.clone(), Some(track.clone()))),
-@@ -2316,9 +2429,22 @@ fn reports_plays() -> bool {
+@@ -2316,9 +2434,25 @@ fn reports_plays() -> bool {
      std::env::var_os("YTM_BACKGROUND").is_none() || std::env::var_os("YTM_REPORT_PLAYS").is_some()
  }
  
@@ -6987,6 +6992,9 @@ index d672c59..25cc9cb 100644
 +    }
 +}
 +
++/// How long the PO token route is left alone after it fails.
++const PO_REST: std::time::Duration = std::time::Duration::from_secs(5 * 60);
++
 +#[derive(Clone, Copy, Debug, PartialEq)]
  enum Source {
      VisionOs,
@@ -6997,7 +7005,7 @@ index d672c59..25cc9cb 100644
      WebMusic,
      YtDlp,
      /// The listener's own addon server (see `hires`).
-@@ -2326,6 +2452,8 @@ enum Source {
+@@ -2326,6 +2460,8 @@ enum Source {
  }
  
  struct ResolvedStream {
@@ -11780,10 +11788,10 @@ index 3f04e0c..7996600 100644
                  let (ch, rate) = (d.channels().get() as usize, d.sample_rate().get() as usize);
 diff --git a/src/potoken.rs b/src/potoken.rs
 new file mode 100644
-index 0000000..7a07d87
+index 0000000..fa9ff36
 --- /dev/null
 +++ b/src/potoken.rs
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,248 @@
 +//! PO tokens (the proof YouTube asks of its web player), minted the way Mochy Music does:
 +//! BotGuard runs in a real browser engine. A hidden WebView in a child process
 +//! (`--potoken <dir>`, as in `turnstile.rs`) stays up and answers one identifier per line.
@@ -11793,7 +11801,7 @@ index 0000000..7a07d87
 +use std::process::{Child, ChildStdin, Command, Stdio};
 +use std::sync::Mutex;
 +use std::sync::mpsc::{Receiver, channel};
-+use std::time::Duration;
++use std::time::{Duration, Instant};
 +
 +use tao::event::Event;
 +use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -11886,6 +11894,31 @@ index 0000000..7a07d87
 +
 +static HELPER: Mutex<Option<Helper>> = Mutex::new(None);
 +
++/// Tokens already minted, by identifier. Well inside the life of the attestation behind them.
++static CACHE: Mutex<Vec<(String, String, Instant)>> = Mutex::new(Vec::new());
++const KEEP: Duration = Duration::from_secs(60 * 60);
++const KEEP_MOST: usize = 200;
++
++fn cached(identifier: &str) -> Option<String> {
++    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
++    cache.retain(|(.., at)| at.elapsed() < KEEP);
++    cache.iter().find(|(id, ..)| id == identifier).map(|(_, token, _)| token.clone())
++}
++
++fn remember(identifier: &str, token: &str) {
++    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
++    cache.retain(|(id, ..)| id != identifier);
++    if cache.len() >= KEEP_MOST {
++        cache.remove(0);
++    }
++    cache.push((identifier.to_owned(), token.to_owned(), Instant::now()));
++}
++
++/// Drop every saved token: YouTube turned one down.
++pub fn forget() {
++    CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
++}
++
 +fn spawn(profile_dir: &Path) -> anyhow::Result<Helper> {
 +    let mut cmd = Command::new(std::env::current_exe()?);
 +    crate::proxy::pass_to(&mut cmd);
@@ -11907,6 +11940,9 @@ index 0000000..7a07d87
 +/// A token bound to `identifier` (the visitor ID for a player request, the video ID for
 +/// its media). Blocks; a helper that fails is closed and started again next time.
 +pub fn mint(profile_dir: PathBuf, identifier: &str) -> anyhow::Result<String> {
++    if let Some(token) = cached(identifier) {
++        return Ok(token);
++    }
 +    let mut slot = HELPER.lock().unwrap_or_else(|e| e.into_inner());
 +    if slot.is_none() {
 +        *slot = Some(spawn(&profile_dir)?);
@@ -11921,10 +11957,24 @@ index 0000000..7a07d87
 +            None => Err(anyhow::anyhow!("{line}")),
 +        }
 +    })();
-+    if answer.is_err() {
-+        *slot = None;
++    match &answer {
++        Ok(token) => remember(identifier, token),
++        Err(_) => *slot = None,
 +    }
 +    answer
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn saved_tokens_are_reused_until_forgotten() {
++        super::remember("video", "one");
++        super::remember("video", "two");
++        assert_eq!(super::cached("video").as_deref(), Some("two"));
++        assert_eq!(super::cached("other"), None);
++        super::forget();
++        assert_eq!(super::cached("video"), None);
++    }
 +}
 +
 +enum Message {

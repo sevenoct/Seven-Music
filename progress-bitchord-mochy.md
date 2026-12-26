@@ -1910,3 +1910,9 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 ## Sesi 26 Des (lanjutan 2): buang percobaan lama 403
 - [x] Dihapus: `use_rustls_tls()` di proxy.rs build_for (yang di lyrics.rs tetap), `diagnose_403` di stream.rs, retry visitor ID baru di backend.rs resolve. Bullet rustls di RELEASE_NOTES dihapus.
 - HLS dites user saat rustls masih terpasang; setelah dihapus BELUM dites di Windows.
+
+## Sesi 26 Des (lanjutan 3): dua perbaikan kecil jalur token
+- [x] po_off diganti po_failed + PO_REST 5 menit (dicoba lagi setelah jeda).
+- [x] potoken.rs: cache token 1 jam (maks 200), dikosongkan saat jalur PO gagal.
+- [x] cargo test 337 lolos di Linux. Jalur PO ke YouTube asli belum terkonfirmasi: minta seven.log.
+- Sengaja belum: token akun login, pemutar cadangan lain, SABR (tunggu bukti dari log).
