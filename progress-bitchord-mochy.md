@@ -1883,3 +1883,5 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Log baru user: data aplikasi diganti nama (baru, sebelum dan sesudah login) tetap 403; Android lancar; hotspot dan WARP mati sama. Beda yang ditemukan: Android memakai `rustls-tls-webpki-roots`, PC `default-tls` (schannel di Windows). Preseden di repo: Genius menolak tanda tangan handshake schannel (lyrics.rs memakai `use_rustls_tls()`).
 - [x] `proxy.rs::build_for`: `.use_rustls_tls()` pada klien bersama YouTube/stream (fitur `rustls-tls-native-roots` sudah aktif di Cargo.toml, jadi sertifikat sistem tetap dipakai).
 - [ ] Belum dikompil dan ini masih DUGAAN. Cek: lagu bermasalah kini tanpa 403; proxy/VPN perusahaan masih jalan (akar sertifikat sistem).
+
+- Perbaikan dari log CI (26 Des): E0382 di `backend.rs::resolve` (`opus` dipakai dua kali, tipe `stream::Format` tidak `Copy`) -> panggilan pertama memakai `opus.clone()`. Log hanya menunjukkan 1 error ini.
