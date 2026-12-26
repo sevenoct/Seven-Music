@@ -6656,7 +6656,7 @@ index b0afd9a..cc9e2a1 100644
                  let v = slider_gain(&status, v);
                  player.set_volume(v * norm_gain(&status, shared.as_deref()));
 diff --git a/src/backend.rs b/src/backend.rs
-index d672c59..39bc707 100644
+index d672c59..25cc9cb 100644
 --- a/src/backend.rs
 +++ b/src/backend.rs
 @@ -194,7 +194,7 @@ impl Req {
@@ -6679,25 +6679,27 @@ index d672c59..39bc707 100644
      /// A preliminary or final set for this request (only a final set may be empty).
      Lyrics { video_id: String, generation: u64, lyrics: LyricsSet, complete: bool },
      /// `None` means no matching Genius description or a lookup failure.
-@@ -606,6 +608,8 @@ pub struct Backend {
+@@ -606,6 +608,10 @@ pub struct Backend {
      /// High quality: with Premium, every song goes through the signed-in web player
      /// for its 256 kbps stream instead of the anonymous 128 kbps one.
      hq: Arc<std::sync::atomic::AtomicBool>,
 +    /// YouTube refused the visionOS file streams here: songs play from HLS this session.
 +    visionos_hls: Arc<std::sync::atomic::AtomicBool>,
++    /// The PO token route failed here: not tried again this session.
++    po_off: Arc<std::sync::atomic::AtomicBool>,
      /// The listener's hi-res addons, in the order their links were given.
      hires: Arc<std::sync::RwLock<Vec<Arc<hires::Client>>>>,
      /// Ask the addons for Dolby Atmos renditions when they offer one.
-@@ -648,7 +652,7 @@ impl Backend {
+@@ -648,7 +654,7 @@ impl Backend {
          {
              log::warn!("proxy relay: {e:#}");
          }
 -        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), hires: Default::default(), atmos: Default::default(), disable_direct: Default::default(), reverted: Default::default(), songs: Default::default(), videos: Default::default() };
-+        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), visionos_hls: Default::default(), hires: Default::default(), atmos: Default::default(), disable_direct: Default::default(), reverted: Default::default(), songs: Default::default(), videos: Default::default() };
++        let backend = Self { rt: Arc::new(rt), api, tx, audio, wake, prefetched: Default::default(), current: Default::default(), data_dir, lyrics, translate, jsc, premium: Arc::new(tokio::sync::Mutex::new(Err(None))), hq: Default::default(), visionos_hls: Default::default(), po_off: Default::default(), hires: Default::default(), atmos: Default::default(), disable_direct: Default::default(), reverted: Default::default(), songs: Default::default(), videos: Default::default() };
          backend.keep_signed_in();
          Ok(backend)
      }
-@@ -797,7 +801,7 @@ impl Backend {
+@@ -797,7 +803,7 @@ impl Backend {
                      log::error!("{what}: request panicked");
                      match play_gen {
                          Some(generation) => Some(Resp::PlayError { generation, msg: "YouTube didn't respond properly".into() }),
@@ -6706,7 +6708,7 @@ index d672c59..39bc707 100644
                      }
                  }
                  Err(_) => None,
-@@ -890,7 +894,7 @@ impl Backend {
+@@ -890,7 +896,7 @@ impl Backend {
                      Ok(epoch) => Resp::SwitchedChannel { page_id, epoch, error: None },
                      Err(e) => {
                          log::warn!("switching channel failed: {e:#}");
@@ -6715,7 +6717,7 @@ index d672c59..39bc707 100644
                      }
                  },
                  Req::ServerQueue => match ytm::server_queue(api).await? {
-@@ -1061,8 +1065,13 @@ impl Backend {
+@@ -1061,8 +1067,13 @@ impl Backend {
                      Resp::PlayQueue { target, tracks }
                  }
                  Req::Download { track: t, for_video } => {
@@ -6731,7 +6733,7 @@ index d672c59..39bc707 100644
                  }
                  Req::Play { video_id, generation, at, report, song_of, song, track } => match self.start_playback(&video_id, song_of.as_ref(), song, track.as_ref(), generation, at, report).await {
                      Ok(()) => return Ok(None),
-@@ -1087,6 +1096,17 @@ impl Backend {
+@@ -1087,6 +1098,17 @@ impl Backend {
                          [one] => ytm::create_playlist(api, &title, Some(one)).await?,
                          many => ytm::create_playlist_with(api, &title, many).await?,
                      };
@@ -6749,7 +6751,7 @@ index d672c59..39bc707 100644
                      Resp::PlaylistCreated { id, songs: video_ids.len() }
                  }
                  Req::EditPlaylist { id, title, description, privacy } => {
-@@ -1130,7 +1150,8 @@ impl Backend {
+@@ -1130,7 +1152,8 @@ impl Backend {
          .await;
          res.unwrap_or_else(|e| {
              log::warn!("{what} failed: {e:#}");
@@ -6759,7 +6761,7 @@ index d672c59..39bc707 100644
          })
      }
  
-@@ -1205,7 +1226,7 @@ impl Backend {
+@@ -1205,7 +1228,7 @@ impl Backend {
          let named = hits.iter().find(|t| t.music_video && ours(t) && t.title.to_lowercase().contains(&want)).cloned();
          let official = hits.iter().find(|t| t.music_video && ours(t)).cloned();
          let found = named.or(official).or_else(|| hits.into_iter().find(|t| ours(t)));
@@ -6768,16 +6770,16 @@ index d672c59..39bc707 100644
      }
  
      /// The clip YouTube Music holds for a song that is not itself a video: the video
-@@ -1513,7 +1534,7 @@ impl Backend {
+@@ -1513,7 +1536,7 @@ impl Backend {
          let reverted = self.reverted.lock().unwrap().contains(&video_id);
          let replay = self.current.lock().unwrap().take().filter(|(id, s)| !reverted && *id == video_id && s.is_complete()).map(|(_, s)| s);
          let ready = match prefetched {
 -            Some((id, s)) if id == video_id => Some(s),
-+            Some((id, s)) if id == video_id && s.error().is_none() && !(self.visionos_hls.load(Ordering::Relaxed) && s.segments.is_none() && !s.is_complete()) => Some(s),
++            Some((id, s)) if id == video_id && s.error().is_none() => Some(s),
              // Replaying the current song keeps the next one's prefetch.
              other if replay.is_some() => {
                  *self.prefetched.lock().unwrap() = other;
-@@ -1780,15 +1801,21 @@ impl Backend {
+@@ -1780,15 +1803,24 @@ impl Backend {
          if let Some(data) = s.data {
              return Ok(Shared::from_bytes_with_format(data, s.duration_ms, s.loudness_db, s.format, s.info));
          }
@@ -6802,13 +6804,16 @@ index d672c59..39bc707 100644
 +            // Fresh visionOS file URLs refused too: go HLS for the rest of the session. The
 +            // song that was cut off reopens where it stopped.
 +            if source == Source::VisionOs && buffer.refused() && !this.visionos_hls.swap(true, Ordering::Relaxed) {
-+                log::warn!("visionOS file streams are refused here; playing HLS from now on");
++                log::warn!("visionOS file streams are refused here; using another route from now on");
++            }
++            if source == Source::WebPo && buffer.refused() {
++                this.po_off.store(true, Ordering::Relaxed);
 +            }
 +        });
          Ok(shared)
      }
  
-@@ -1802,7 +1829,7 @@ impl Backend {
+@@ -1802,7 +1834,7 @@ impl Backend {
                  let s = this.resolve_from(source, &id, format.clone(), track.as_ref()).await?;
                  // The buffer is laid out for the format it started with.
                  anyhow::ensure!(s.format == format, "the stream changed format");
@@ -6817,7 +6822,7 @@ index d672c59..39bc707 100644
              })
          })
      }
-@@ -1819,8 +1846,9 @@ impl Backend {
+@@ -1819,8 +1851,9 @@ impl Backend {
              (source, s)
          };
          log::info!("download {}: {} bytes from {source:?}", t.id, s.size);
@@ -6829,55 +6834,65 @@ index d672c59..39bc707 100644
          if let Some(e) = shared.error() {
              anyhow::bail!("{e}");
          }
-@@ -1858,6 +1886,13 @@ impl Backend {
-                 Err(_) => log::info!("{video_id}: the hi-res sources gave no answer in {HIRES_WAIT:?}"),
+@@ -1886,8 +1919,25 @@ impl Backend {
+                 Err(e) => log::warn!("high quality stream failed for {video_id} ({e:#}); using standard quality"),
              }
          }
-+        // Downloads stay on the file stream: they're saved as the .m4a it is.
-+        if !best && self.visionos_hls.load(Ordering::Relaxed) {
-+            match self.resolve_from(Source::VisionOsHls, video_id, stream::Format::Aac, None).await {
-+                Ok(s) => return Ok((Source::VisionOsHls, s)),
-+                Err(e) => log::warn!("HLS stream failed for {video_id} ({e:#}); trying the other sources"),
-+            }
++        if self.visionos_hls.load(Ordering::Relaxed)
++            && let Some(found) = self.uncut_stream(video_id, best).await
++        {
++            return Ok(found);
 +        }
-         let hq = best || self.hq.load(Ordering::Relaxed);
-         if best
-             && !self.jsc.ready()
-@@ -1887,7 +1922,32 @@ impl Backend {
-             }
-         }
          let opus = if best { stream::Format::Aac } else { stream::Format::Opus };
 -        match self.resolve_from(Source::VisionOs, video_id, opus, None).await {
-+        let mut first_try = self.resolve_from(Source::VisionOs, video_id, opus.clone(), None).await;
-+        // A visitor ID YouTube has flagged gives streams that stop after the first blocks:
-+        // ask for a fresh one and try once more before leaving visionOS.
-+        if let Ok(s) = &first_try
-+            && !self.plays_past_first_blocks(s).await
-+            && self.api.visitor_data(true).await.is_ok()
-+        {
-+            log::info!("{video_id}: the visionOS stream stops early; trying again with a new visitor ID");
-+            first_try = self.resolve_from(Source::VisionOs, video_id, opus, None).await;
-+        }
-+        let vision = match first_try {
++        let vision = match self.resolve_from(Source::VisionOs, video_id, opus, None).await {
 +            Ok(s) if self.plays_past_first_blocks(&s).await => Ok(s),
 +            Ok(_) => Err(anyhow::anyhow!("googlevideo cuts the stream off after its first blocks (HTTP 403)")),
 +            Err(e) => Err(e),
 +        };
-+        // Cut off even with a new visitor ID: the same player's HLS segments aren't.
-+        if vision.is_err() && !best {
-+            match self.resolve_from(Source::VisionOsHls, video_id, stream::Format::Aac, None).await {
-+                Ok(s) => {
-+                    self.visionos_hls.store(true, Ordering::Relaxed);
-+                    return Ok((Source::VisionOsHls, s));
-+                }
-+                Err(e) => log::warn!("{video_id}: HLS unavailable too ({e:#})"),
-+            }
++        // Cut off: take a route that isn't (PO token, then the same player's HLS segments).
++        if vision.is_err()
++            && let Some(found) = self.uncut_stream(video_id, best).await
++        {
++            self.visionos_hls.store(true, Ordering::Relaxed);
++            return Ok(found);
 +        }
 +        match vision {
              Ok(s) => Ok((Source::VisionOs, s)),
              Err(first) => {
                  // The visionOS player refuses some songs outright (age-gated, or marked as
-@@ -1924,9 +1984,15 @@ impl Backend {
+@@ -1911,6 +1961,30 @@ impl Backend {
+         }
+     }
+ 
++    /// For when the visionOS file URLs are cut off: the web player with a PO token, else
++    /// (not for downloads, which are saved as one file) the visionOS HLS segments.
++    async fn uncut_stream(&self, video_id: &str, best: bool) -> Option<(Source, ResolvedStream)> {
++        if !self.po_off.load(Ordering::Relaxed) {
++            let format = if best { stream::Format::Aac } else { stream::Format::Opus };
++            match self.resolve_from(Source::WebPo, video_id, format, None).await {
++                Ok(s) if self.plays_past_first_blocks(&s).await => return Some((Source::WebPo, s)),
++                Ok(_) => log::warn!("{video_id}: PO token stream is cut off too"),
++                Err(e) => log::warn!("{video_id}: PO token route failed ({e:#})"),
++            }
++            self.po_off.store(true, Ordering::Relaxed);
++        }
++        if best {
++            return None;
++        }
++        match self.resolve_from(Source::VisionOsHls, video_id, stream::Format::Aac, None).await {
++            Ok(s) => Some((Source::VisionOsHls, s)),
++            Err(e) => {
++                log::warn!("{video_id}: HLS unavailable too ({e:#})");
++                None
++            }
++        }
++    }
++
+     /// `format`: the container the caller needs (the visionOS player picks Opus or AAC
+     /// from it). The hi-res source re-resolves by searching for `track` again.
+     async fn resolve_from(&self, source: Source, video_id: &str, format: stream::Format, track: Option<&Track>) -> anyhow::Result<ResolvedStream> {
+@@ -1924,9 +1998,27 @@ impl Backend {
              info: None,
              ranging: stream::Ranging::Query,
              data: None,
@@ -6890,10 +6905,22 @@ index d672c59..39bc707 100644
 +                let h = innertube::hls_audio(&self.http(), video_id, &vd).await?;
 +                ResolvedStream { url: String::new(), segments: Some(h.segments), size: 0, duration_ms: h.duration_ms, user_agent: innertube::UA.to_owned(), loudness_db: h.loudness_db, format: stream::Format::Aac, info: None, ranging: stream::Ranging::Query, data: None }
 +            }
++            Source::WebPo => {
++                let visitor = self.api.visitor_data(false).await?;
++                let (dir, v, id) = (self.data_dir().join("potoken"), visitor.clone(), video_id.to_owned());
++                let (player_token, media_token) = tokio::task::spawn_blocking(move || {
++                    anyhow::Ok((crate::potoken::mint(dir.clone(), &v)?, crate::potoken::mint(dir, &id)?))
++                })
++                .await??;
++                let opus = matches!(format, stream::Format::Opus);
++                let s = webmusic::audio_stream_po(&self.http(), &self.jsc, video_id, &visitor, &player_token, &media_token, opus).await?;
++                log::info!("web player with PO token: {video_id}");
++                plain(s, webmusic::UA)
++            }
              Source::WebMusic => {
                  if let Some(session) = self.api.account() {
                      match session.audio_stream(&self.http(), &self.jsc, video_id).await {
-@@ -1947,7 +2013,7 @@ impl Backend {
+@@ -1947,7 +2039,7 @@ impl Backend {
                  // Cookies Google replaced while yt-dlp used the session.
                  self.api.keep(&session, s.replaced.iter().map(String::as_str));
                  // yt-dlp's JSON doesn't carry YouTube's loudness figure.
@@ -6902,7 +6929,7 @@ index d672c59..39bc707 100644
              }
              Source::HiRes => {
                  let track = track.ok_or_else(|| anyhow::anyhow!("no song to look up"))?;
-@@ -1977,6 +2043,7 @@ impl Backend {
+@@ -1977,6 +2069,7 @@ impl Backend {
              info: Some(found.info),
              ranging: stream::Ranging::Header,
              data: found.data,
@@ -6910,7 +6937,7 @@ index d672c59..39bc707 100644
          })
      }
  
-@@ -2024,6 +2091,26 @@ impl Backend {
+@@ -2024,6 +2117,26 @@ impl Backend {
          }
      }
  
@@ -6937,7 +6964,7 @@ index d672c59..39bc707 100644
      async fn visionos_stream(&self, video_id: &str, opus: bool) -> anyhow::Result<innertube::Stream> {
          let vd = self.api.visitor_data(false).await?;
          match innertube::audio_stream(&self.http(), video_id, &vd, opus).await {
-@@ -2159,7 +2246,7 @@ impl Backend {
+@@ -2159,7 +2272,7 @@ impl Backend {
              let shared = Shared::new(s.size, s.duration_ms, s.loudness_db, s.format.clone(), s.info.clone(), false);
              self.rt.spawn(stream::download(
                  self.http(),
@@ -6946,7 +6973,7 @@ index d672c59..39bc707 100644
                  s.user_agent,
                  shared.clone(),
                  Some(self.refresher(source, &video_id, s.format.clone(), Some(track.clone()))),
-@@ -2316,9 +2403,20 @@ fn reports_plays() -> bool {
+@@ -2316,9 +2429,22 @@ fn reports_plays() -> bool {
      std::env::var_os("YTM_BACKGROUND").is_none() || std::env::var_os("YTM_REPORT_PLAYS").is_some()
  }
  
@@ -6963,12 +6990,14 @@ index d672c59..39bc707 100644
 +#[derive(Clone, Copy, Debug, PartialEq)]
  enum Source {
      VisionOs,
++    /// The web player with PO tokens, where the visionOS file URLs are cut off.
++    WebPo,
 +    /// The visionOS player's HLS segments, where its file URLs are cut off.
 +    VisionOsHls,
      WebMusic,
      YtDlp,
      /// The listener's own addon server (see `hires`).
-@@ -2326,6 +2424,8 @@ enum Source {
+@@ -2326,6 +2452,8 @@ enum Source {
  }
  
  struct ResolvedStream {
@@ -8683,10 +8712,10 @@ index 0000000..d476ce1
 +}
 diff --git a/src/i18n.rs b/src/i18n.rs
 new file mode 100644
-index 0000000..8344583
+index 0000000..cdbdc64
 --- /dev/null
 +++ b/src/i18n.rs
-@@ -0,0 +1,407 @@
+@@ -0,0 +1,411 @@
 +//! The app's language. UI text stays English in the code; the drawing helpers pass it
 +//! through `t`, which swaps in Indonesian. Text without an entry stays English.
 +
@@ -9053,6 +9082,10 @@ index 0000000..8344583
 +    ("Bring your music with you", "Bawa musikmu"),
 +    ("Yes, import now", "Ya, impor sekarang"),
 +    ("Skip for now", "Lewati dulu"),
++    ("Choose your theme", "Pilih tema"),
++    ("Dark", "Gelap"),
++    ("Light", "Terang"),
++    ("System", "Sistem"),
 +    ("Choose your outline style", "Pilih gaya garis tepi"),
 +    ("You can change it later in Settings.", "Bisa diubah nanti di Pengaturan."),
 +    ("Make it yours", "Jadikan milikmu"),
@@ -11467,10 +11500,10 @@ index c100c60..b75dc27 100644
          }
      }
 diff --git a/src/main.rs b/src/main.rs
-index 0cb1812..fae8cf5 100644
+index 0cb1812..60dba41 100644
 --- a/src/main.rs
 +++ b/src/main.rs
-@@ -14,18 +14,25 @@ mod bitperfect;
+@@ -14,18 +14,26 @@ mod bitperfect;
  #[cfg(target_os = "linux")]
  mod child_process;
  mod backend;
@@ -11486,6 +11519,7 @@ index 0cb1812..fae8cf5 100644
  mod downloads;
  mod hires;
 +mod hls;
++mod potoken;
  mod images;
 +mod island;
  mod jam;
@@ -11496,7 +11530,7 @@ index 0cb1812..fae8cf5 100644
  mod login;
  mod lyrics;
  mod media;
-@@ -34,9 +41,11 @@ mod motion;
+@@ -34,9 +42,11 @@ mod motion;
  mod opus;
  mod preset;
  mod remux;
@@ -11508,7 +11542,18 @@ index 0cb1812..fae8cf5 100644
  mod theme;
  mod transfer;
  mod translate;
-@@ -106,6 +115,9 @@ fn main() -> eframe::Result {
+@@ -74,6 +84,10 @@ fn main() -> eframe::Result {
+             login::child_main(login::Site::Spotify, dir.into());
+             return Ok(());
+         }
++        if flag == potoken::FLAG {
++            potoken::child_main(dir.into());
++            return Ok(());
++        }
+         if flag == turnstile::FLAG {
+             turnstile::child_main(dir.into());
+             return Ok(());
+@@ -106,6 +120,9 @@ fn main() -> eframe::Result {
      }
      init_logging();
      guard_settings(&data_dir());
@@ -11518,7 +11563,7 @@ index 0cb1812..fae8cf5 100644
      update::clean_portable();
      stream::init_dev_hooks();
      proxy::init(&data_dir());
-@@ -114,8 +126,8 @@ fn main() -> eframe::Result {
+@@ -114,8 +131,8 @@ fn main() -> eframe::Result {
      // taskbar, so automated test runs don't pop up over whatever the user is doing.
      let background = std::env::var_os("YTM_BACKGROUND").is_some();
      let mut viewport = egui::ViewportBuilder::default()
@@ -11529,7 +11574,7 @@ index 0cb1812..fae8cf5 100644
          .with_inner_size(DEFAULT_SIZE)
          .with_min_inner_size(MIN_SIZE)
          // Windows: the app draws its own title bar (see `ui::titlebar`).
-@@ -267,7 +279,7 @@ fn main() -> eframe::Result {
+@@ -267,7 +284,7 @@ fn main() -> eframe::Result {
      let run = tray::wayland::run(options, create_app);
      #[cfg(not(target_os = "linux"))]
      let run = eframe::run_native(
@@ -11538,7 +11583,7 @@ index 0cb1812..fae8cf5 100644
          options,
          Box::new(|cc| Ok(Box::new(create_app(cc)?))),
      );
-@@ -344,9 +356,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
+@@ -344,9 +361,48 @@ pub(crate) fn guard_settings(dir: &std::path::Path) {
      }
  }
  
@@ -11589,7 +11634,7 @@ index 0cb1812..fae8cf5 100644
      let mut builder = env_logger::Builder::from_env(
          // A test build can be made more talkative: YTM_DEFAULT_LOG=warn,bitchord=debug cargo build.
          env_logger::Env::default().default_filter_or(option_env!("YTM_DEFAULT_LOG").unwrap_or("warn,bitchord=info")),
-@@ -356,16 +407,44 @@ fn init_logging() {
+@@ -356,16 +412,44 @@ fn init_logging() {
          if let Ok(file) = std::fs::File::create(path) {
              builder.target(env_logger::Target::Pipe(Box::new(file)));
          }
@@ -11642,7 +11687,7 @@ index 0cb1812..fae8cf5 100644
  }
  
  /// Settings, caches and the sign-in: `data` beside the portable build's exe, else the
-@@ -377,5 +456,54 @@ fn data_dir() -> std::path::PathBuf {
+@@ -377,5 +461,54 @@ fn data_dir() -> std::path::PathBuf {
      if let Some(dir) = update::portable_dir() {
          return dir.join("data");
      }
@@ -11733,6 +11778,218 @@ index 3f04e0c..7996600 100644
                  assert!(shared.error().is_none(), "{:?}", shared.error());
                  let mut d = crate::stream::decoder(shared.clone(), true).unwrap();
                  let (ch, rate) = (d.channels().get() as usize, d.sample_rate().get() as usize);
+diff --git a/src/potoken.rs b/src/potoken.rs
+new file mode 100644
+index 0000000..7a07d87
+--- /dev/null
++++ b/src/potoken.rs
+@@ -0,0 +1,206 @@
++//! PO tokens (the proof YouTube asks of its web player), minted the way Mochy Music does:
++//! BotGuard runs in a real browser engine. A hidden WebView in a child process
++//! (`--potoken <dir>`, as in `turnstile.rs`) stays up and answers one identifier per line.
++
++use std::io::{BufRead, BufReader, Write};
++use std::path::{Path, PathBuf};
++use std::process::{Child, ChildStdin, Command, Stdio};
++use std::sync::Mutex;
++use std::sync::mpsc::{Receiver, channel};
++use std::time::Duration;
++
++use tao::event::Event;
++use tao::event_loop::{ControlFlow, EventLoopBuilder};
++use tao::platform::run_return::EventLoopExtRunReturn;
++use tao::window::WindowBuilder;
++use wry::{WebContext, WebViewBuilder};
++
++use crate::login::BuildIn;
++
++pub const FLAG: &str = "--potoken";
++/// A bare page on YouTube's origin: nothing there restricts the scripts BotGuard needs.
++const PAGE: &str = "https://www.youtube.com/robots.txt";
++
++const SCRIPT: &str = r#"
++(function () {
++  if (location.hostname !== 'www.youtube.com') return;
++  const KEY = 'O43z0dpjhgX20SCx4KAo', API = 'AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw';
++  const post = (m) => window.ipc.postMessage(m);
++  const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').replace(/\./g, '=')), (c) => c.charCodeAt(0));
++  let minter = null, born = 0, life = 0;
++
++  async function json(url, headers, body) {
++    const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
++    if (!r.ok) throw new Error(url.split('?')[0] + ' HTTP ' + r.status);
++    return r.json();
++  }
++
++  async function attest() {
++    const att = await json('/youtubei/v1/att/get?prettyPrint=false', { 'content-type': 'application/json' }, {
++      context: { client: { clientName: 'WEB', clientVersion: '2.20261201.00.00' } },
++      engagementType: 'ENGAGEMENT_TYPE_UNBOUND',
++    });
++    const c = att.bgChallenge;
++    if (!c) throw new Error('no challenge');
++    let url = c.interpreterUrl.privateDoNotAccessOrElseTrustedResourceUrlWrappedValue;
++    if (url.startsWith('//')) url = 'https:' + url;
++    const host = new URL(url).hostname;
++    if (!/(^|\.)(google\.com|youtube\.com|gstatic\.com)$/.test(host)) throw new Error('untrusted interpreter ' + host);
++    await new Promise((ok, no) => {
++      const s = document.createElement('script');
++      s.src = url; s.onload = ok; s.onerror = () => no(new Error('interpreter did not load'));
++      document.documentElement.appendChild(s);
++    });
++    const vm = window[c.globalName];
++    if (!vm || !vm.a) throw new Error('no BotGuard VM');
++    const signal = [];
++    const snapshot = await new Promise((ok, no) => {
++      vm.a(c.program, (take) => setTimeout(() => take(ok, [undefined, undefined, signal, undefined]), 0),
++        true, undefined, () => {}, [[], []]);
++      setTimeout(() => no(new Error('snapshot timed out')), 10000);
++    });
++    const it = await json('/api/jnn/v1/GenerateIT', {
++      'content-type': 'application/json+protobuf', 'x-goog-api-key': API, 'x-user-agent': 'grpc-web-javascript/0.1',
++    }, [KEY, snapshot]);
++    if (!it[0] || !signal[0]) throw new Error('no integrity token');
++    minter = await signal[0](bytes(it[0]));
++    born = Date.now();
++    life = Math.max((it[1] || 3600) - 600, 60) * 1000;
++  }
++
++  let queue = Promise.resolve();
++  window.mint = (id) => {
++    queue = queue.then(async () => {
++      try {
++        if (!minter || Date.now() - born > life) await attest();
++        const out = await minter(new TextEncoder().encode(id));
++        post('token ' + btoa(String.fromCharCode(...out)).replace(/\+/g, '-').replace(/\//g, '_'));
++      } catch (e) {
++        minter = null;
++        post('failed ' + String(e && e.message || e).replace(/\s+/g, ' '));
++      }
++    });
++  };
++  addEventListener('load', () => post('ready'));
++})();
++"#;
++
++struct Helper {
++    child: Child,
++    input: ChildStdin,
++    lines: Receiver<String>,
++}
++
++impl Drop for Helper {
++    fn drop(&mut self) {
++        let _ = self.child.kill();
++        let _ = self.child.wait();
++    }
++}
++
++static HELPER: Mutex<Option<Helper>> = Mutex::new(None);
++
++fn spawn(profile_dir: &Path) -> anyhow::Result<Helper> {
++    let mut cmd = Command::new(std::env::current_exe()?);
++    crate::proxy::pass_to(&mut cmd);
++    cmd.arg(FLAG).arg(profile_dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
++    let mut child = cmd.spawn()?;
++    let input = child.stdin.take().ok_or_else(|| anyhow::anyhow!("no stdin"))?;
++    let output = child.stdout.take().ok_or_else(|| anyhow::anyhow!("no stdout"))?;
++    let (tx, lines) = channel();
++    std::thread::spawn(move || {
++        for line in BufReader::new(output).lines().map_while(Result::ok) {
++            if tx.send(line).is_err() {
++                break;
++            }
++        }
++    });
++    Ok(Helper { child, input, lines })
++}
++
++/// A token bound to `identifier` (the visitor ID for a player request, the video ID for
++/// its media). Blocks; a helper that fails is closed and started again next time.
++pub fn mint(profile_dir: PathBuf, identifier: &str) -> anyhow::Result<String> {
++    let mut slot = HELPER.lock().unwrap_or_else(|e| e.into_inner());
++    if slot.is_none() {
++        *slot = Some(spawn(&profile_dir)?);
++    }
++    let helper = slot.as_mut().unwrap();
++    let answer = (|| {
++        writeln!(helper.input, "{identifier}")?;
++        helper.input.flush()?;
++        let line = helper.lines.recv_timeout(Duration::from_secs(20))?;
++        match line.strip_prefix("token ") {
++            Some(t) => Ok(t.to_owned()),
++            None => Err(anyhow::anyhow!("{line}")),
++        }
++    })();
++    if answer.is_err() {
++        *slot = None;
++    }
++    answer
++}
++
++enum Message {
++    Ask(String),
++    Page(String),
++    Quit,
++}
++
++/// Entry point of the child process.
++pub fn child_main(profile_dir: PathBuf) {
++    if let Err(e) = run(profile_dir) {
++        println!("failed {e:#}");
++    }
++}
++
++fn run(profile_dir: PathBuf) -> anyhow::Result<()> {
++    let mut event_loop = EventLoopBuilder::<Message>::with_user_event().build();
++    #[cfg(target_os = "macos")]
++    {
++        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
++        event_loop.set_activation_policy(ActivationPolicy::Accessory);
++    }
++    let window = WindowBuilder::new().with_title("Seven").with_visible(false).build(&event_loop)?;
++    let proxy = event_loop.create_proxy();
++    let mut context = WebContext::new(Some(profile_dir));
++    let webview = crate::proxy::webview(WebViewBuilder::new_with_web_context(&mut context), false)
++        .with_user_agent(crate::webmusic::UA)
++        .with_initialization_script(SCRIPT)
++        .with_ipc_handler(move |req| {
++            let _ = proxy.send_event(Message::Page(req.body().clone()));
++        })
++        .with_url(PAGE)
++        .build_in(&window)?;
++
++    let asks = event_loop.create_proxy();
++    std::thread::spawn(move || {
++        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
++            let _ = asks.send_event(Message::Ask(line));
++        }
++        // The app closed its end.
++        let _ = asks.send_event(Message::Quit);
++    });
++
++    let mut ready = false;
++    let mut waiting: Vec<String> = Vec::new();
++    let ask = |webview: &wry::WebView, id: &str| {
++        let _ = webview.evaluate_script(&format!("window.mint({})", serde_json::Value::from(id)));
++    };
++    event_loop.run_return(|event, _, flow| {
++        *flow = ControlFlow::Wait;
++        let Event::UserEvent(message) = event else { return };
++        match message {
++            Message::Ask(id) if ready => ask(&webview, &id),
++            Message::Ask(id) => waiting.push(id),
++            Message::Page(m) if m == "ready" => {
++                ready = true;
++                waiting.drain(..).for_each(|id| ask(&webview, &id));
++            }
++            Message::Page(m) => println!("{m}"),
++            Message::Quit => *flow = ControlFlow::Exit,
++        }
++    });
++    drop(webview);
++    Ok(())
++}
 diff --git a/src/preset.rs b/src/preset.rs
 index b8f7c53..062ef68 100644
 --- a/src/preset.rs
@@ -11747,22 +12004,10 @@ index b8f7c53..062ef68 100644
              accent: "cover".into(),
              ..Default::default()
 diff --git a/src/proxy.rs b/src/proxy.rs
-index 93d397a..037e7c1 100644
+index 93d397a..93427e6 100644
 --- a/src/proxy.rs
 +++ b/src/proxy.rs
-@@ -153,7 +153,10 @@ fn build_for(n: u32) -> reqwest::Client {
-         }
-         _ => apply(reqwest::Client::builder()),
-     };
--    b.connect_timeout(Duration::from_secs(if active().resolve().is_some() { 15 } else { 5 }))
-+    // rustls, like the Android build (which plays fine): googlevideo has started answering
-+    // 403 to every block past the first ones on the Windows stack's handshake signature.
-+    b.use_rustls_tls()
-+        .connect_timeout(Duration::from_secs(if active().resolve().is_some() { 15 } else { 5 }))
-         .pool_idle_timeout(Duration::from_secs(30))
-         // A server that stops sending mid-response; streams have their own, tighter check.
-         .read_timeout(Duration::from_secs(30))
-@@ -371,7 +374,7 @@ async fn socks5(s: &mut TcpStream, p: &url::Url, host: &str, port: u16) -> anyho
+@@ -371,7 +371,7 @@ async fn socks5(s: &mut TcpStream, p: &url::Url, host: &str, port: u16) -> anyho
              s.read_exact(&mut reply).await?;
              anyhow::ensure!(reply[1] == 0, "the SOCKS proxy rejected the username or password");
          }
@@ -11771,7 +12016,7 @@ index 93d397a..037e7c1 100644
      }
      let mut req = vec![5, 1, 0, 3, host.len() as u8];
      req.extend(host.as_bytes());
-@@ -464,8 +467,8 @@ pub async fn test(s: &Setting) -> anyhow::Result<Duration> {
+@@ -464,8 +464,8 @@ pub async fn test(s: &Setting) -> anyhow::Result<Duration> {
      // Reaching YouTube isn't enough: where the proxy comes out, YouTube Music must be offered.
      if !crate::ytmapi::offered_through(&http).await {
          let tor = s.resolve().is_some_and(|p| p.scheme().starts_with("socks") && p.username().is_empty());
@@ -11892,7 +12137,7 @@ index 0000000..2f015c9
 +    }
 +}
 diff --git a/src/stream.rs b/src/stream.rs
-index 5d00114..9c51ed9 100644
+index 5d00114..a150fc7 100644
 --- a/src/stream.rs
 +++ b/src/stream.rs
 @@ -38,8 +38,16 @@ const WINDOWED_FROM: u64 = 40 * 1024 * 1024;
@@ -12075,19 +12320,7 @@ index 5d00114..9c51ed9 100644
                              Ranging::Header => fetch_range(&client, &url, &ua, a, b, shared.total).await,
                          }
                      };
-@@ -336,23 +389,30 @@ pub async fn download(http: reqwest::Client, url: String, ua: String, shared: Ar
-                             shared.put(idx, data);
-                             break;
-                         }
--                        Err(e) if is_forbidden(&e) && slot.renew(version).await => {}
-+                        Err(e) if is_forbidden(&e) && slot.renew(version).await => {
-+                            if !segment && ranging == Ranging::Query && a > 0 {
-+                                tokio::spawn(diagnose_403(url.clone(), ua.to_string()));
-+                            }
-+                        }
-                         Err(e) if attempt < RETRIES => {
-                             attempt += 1;
-                             let delay_ms = 400 * (attempt * attempt) as u64;
+@@ -343,16 +396,19 @@ pub async fn download(http: reqwest::Client, url: String, ua: String, shared: Ar
                              if is_forbidden(&e) {
                                  // A URL that 403s partway through is refreshed and tried
                                  // again with a longer wait each time, rather than given up.
@@ -12110,7 +12343,7 @@ index 5d00114..9c51ed9 100644
                              return;
                          }
                      }
-@@ -380,7 +440,8 @@ pub fn init_dev_hooks() {
+@@ -380,7 +436,8 @@ pub fn init_dev_hooks() {
      }
  }
  
@@ -12120,7 +12353,7 @@ index 5d00114..9c51ed9 100644
      let stalled = || anyhow::anyhow!("no data for {} s", STALL.as_secs());
      // Errors leave the URL out: it carries the client's IP address and signatures (logs).
      let mut resp = tokio::time::timeout(STALL, http.get(url).header("User-Agent", ua).send())
-@@ -388,11 +449,13 @@ async fn fetch(http: &reqwest::Client, url: &str, ua: &str, expect: u64) -> anyh
+@@ -388,11 +445,13 @@ async fn fetch(http: &reqwest::Client, url: &str, ua: &str, expect: u64) -> anyh
          .map_err(|_| stalled())?
          .and_then(reqwest::Response::error_for_status)
          .map_err(reqwest::Error::without_url)?;
@@ -12136,7 +12369,7 @@ index 5d00114..9c51ed9 100644
      Ok(buf.freeze())
  }
  
-@@ -518,12 +581,9 @@ impl Drop for StreamReader {
+@@ -518,12 +577,9 @@ impl Drop for StreamReader {
      }
  }
  
@@ -12152,7 +12385,7 @@ index 5d00114..9c51ed9 100644
          let mut inner = self.shared.inner.lock().unwrap();
          inner.want = idx;
          if idx != self.block {
-@@ -535,7 +595,10 @@ impl Read for StreamReader {
+@@ -535,7 +591,10 @@ impl Read for StreamReader {
                  self.shared.changed.notify_waiters();
              }
          }
@@ -12164,7 +12397,7 @@ index 5d00114..9c51ed9 100644
              if let Some(e) = &inner.error {
                  return Err(io::Error::other(e.clone()));
              }
-@@ -544,7 +607,16 @@ impl Read for StreamReader {
+@@ -544,7 +603,16 @@ impl Read for StreamReader {
              }
              inner = self.shared.ready.wait(inner).unwrap();
          }
@@ -12182,7 +12415,7 @@ index 5d00114..9c51ed9 100644
          let off = (self.pos - idx as u64 * BLOCK) as usize;
          let n = out.len().min(block.len() - off);
          out[..n].copy_from_slice(&block[off..off + n]);
-@@ -574,6 +646,10 @@ impl Seek for StreamReader {
+@@ -574,6 +642,10 @@ impl Seek for StreamReader {
  /// download). Opus ones are always seekable: WebM's index is at the start. Raw PCM
  /// (decoded in-process, e.g. Dolby Atmos) plays straight from the buffer.
  pub fn decoder(shared: Arc<Shared>, seekable: bool) -> anyhow::Result<TrackDecoder> {
@@ -12193,7 +12426,7 @@ index 5d00114..9c51ed9 100644
      let size = shared.total;
      match shared.format {
          Format::Opus => {
-@@ -658,6 +734,8 @@ fn codec_label(codec: &str) -> String {
+@@ -658,6 +730,8 @@ fn codec_label(codec: &str) -> String {
  /// A song's decoder: Opus (our own), in-process PCM (decoded Atmos), or a file
  /// rodio decodes (AAC/MP4 included).
  pub enum TrackDecoder {
@@ -12202,7 +12435,7 @@ index 5d00114..9c51ed9 100644
      Rodio(rodio::Decoder<StreamReader>),
      /// Boxed: its decoder state is about 11 KB.
      Opus(Box<crate::opus::OpusSource>),
-@@ -672,6 +750,7 @@ impl Iterator for TrackDecoder {
+@@ -672,6 +746,7 @@ impl Iterator for TrackDecoder {
              Self::Rodio(d) => d.next(),
              Self::Opus(d) => d.next(),
              Self::Pcm(d) => d.next(),
@@ -12210,7 +12443,7 @@ index 5d00114..9c51ed9 100644
          }
      }
  }
-@@ -682,6 +761,7 @@ impl rodio::Source for TrackDecoder {
+@@ -682,6 +757,7 @@ impl rodio::Source for TrackDecoder {
              Self::Rodio(d) => d.current_span_len(),
              Self::Opus(d) => d.current_span_len(),
              Self::Pcm(d) => d.current_span_len(),
@@ -12218,7 +12451,7 @@ index 5d00114..9c51ed9 100644
          }
      }
      fn channels(&self) -> rodio::ChannelCount {
-@@ -689,6 +769,7 @@ impl rodio::Source for TrackDecoder {
+@@ -689,6 +765,7 @@ impl rodio::Source for TrackDecoder {
              Self::Rodio(d) => d.channels(),
              Self::Opus(d) => d.channels(),
              Self::Pcm(d) => d.channels(),
@@ -12226,7 +12459,7 @@ index 5d00114..9c51ed9 100644
          }
      }
      fn sample_rate(&self) -> rodio::SampleRate {
-@@ -696,6 +777,7 @@ impl rodio::Source for TrackDecoder {
+@@ -696,6 +773,7 @@ impl rodio::Source for TrackDecoder {
              Self::Rodio(d) => d.sample_rate(),
              Self::Opus(d) => d.sample_rate(),
              Self::Pcm(d) => d.sample_rate(),
@@ -12234,7 +12467,7 @@ index 5d00114..9c51ed9 100644
          }
      }
      fn total_duration(&self) -> Option<Duration> {
-@@ -703,6 +785,7 @@ impl rodio::Source for TrackDecoder {
+@@ -703,6 +781,7 @@ impl rodio::Source for TrackDecoder {
              Self::Rodio(d) => d.total_duration(),
              Self::Opus(d) => d.total_duration(),
              Self::Pcm(d) => d.total_duration(),
@@ -12242,7 +12475,7 @@ index 5d00114..9c51ed9 100644
          }
      }
      fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
-@@ -710,6 +793,7 @@ impl rodio::Source for TrackDecoder {
+@@ -710,6 +789,7 @@ impl rodio::Source for TrackDecoder {
              Self::Rodio(d) => d.try_seek(pos),
              Self::Opus(d) => d.try_seek(pos),
              Self::Pcm(d) => d.try_seek(pos),
@@ -12250,55 +12483,6 @@ index 5d00114..9c51ed9 100644
          }
      }
  }
-@@ -786,3 +870,48 @@ mod tests {
-         assert!((second as i64 - 48_000).abs() < 200, "the 44.1 kHz song came out as {second} frames, not 48000");
-     }
- }
-+
-+/// Once per run, on the first 403 past the first blocks: asks for the same two bytes in
-+/// several ways and logs which of them YouTube answers, so the log says what it is refusing
-+/// (the address family, the protocol version, the header, the way the range
-+/// is asked). Costs a few small requests, once.
-+async fn diagnose_403(url: String, ua: String) {
-+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-+    static ONCE: std::sync::Once = std::sync::Once::new();
-+    let mut first = false;
-+    ONCE.call_once(|| first = true);
-+    if !first {
-+        return;
-+    }
-+    const AT: u64 = 786_432;
-+    let base = || crate::proxy::apply(reqwest::Client::builder()).connect_timeout(Duration::from_secs(8)).timeout(Duration::from_secs(10));
-+    let far = format!("{url}&range={AT}-{}", AT + 1);
-+    let near = format!("{url}&range=0-1");
-+    let header = format!("bytes={AT}-{}", AT + 1);
-+    async fn probe(name: &str, b: reqwest::ClientBuilder, url: &str, range: Option<&str>, ua: Option<&str>) {
-+        let Ok(client) = b.build() else {
-+            log::info!("403 probe [{name}]: no client");
-+            return;
-+        };
-+        let mut req = client.get(url);
-+        if let Some(u) = ua {
-+            req = req.header("User-Agent", u);
-+        }
-+        if let Some(r) = range {
-+            req = req.header("Range", r);
-+        }
-+        match req.send().await {
-+            Ok(r) => log::info!("403 probe [{name}]: HTTP {}", r.status().as_u16()),
-+            Err(e) => log::info!("403 probe [{name}]: {}", e.without_url()),
-+        }
-+    }
-+    let ua = Some(ua.as_str());
-+    probe("far block, rustls, query range", base().use_rustls_tls(), &far, None, ua).await;
-+    probe("far block, HTTP/1.1 only", base().use_rustls_tls().http1_only(), &far, None, ua).await;
-+    probe("far block, IPv4 only", base().use_rustls_tls().local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED)), &far, None, ua).await;
-+    probe("far block, IPv6 only", base().use_rustls_tls().local_address(IpAddr::V6(Ipv6Addr::UNSPECIFIED)), &far, None, ua).await;
-+    probe("far block, Range header", base().use_rustls_tls(), &url, Some(&header), ua).await;
-+    probe("far block, no user agent", base().use_rustls_tls(), &far, None, None).await;
-+    probe("far block, browser user agent", base().use_rustls_tls(), &far, None, Some(crate::proxy::UA)).await;
-+    probe("first block (control)", base().use_rustls_tls(), &near, None, ua).await;
-+}
 diff --git a/src/sysvol.rs b/src/sysvol.rs
 new file mode 100644
 index 0000000..842ec45
@@ -12359,7 +12543,7 @@ index 0000000..842ec45
 +#[cfg(not(windows))]
 +pub fn set(_v: f32) {}
 diff --git a/src/theme.rs b/src/theme.rs
-index 499f222..afa9ee0 100644
+index 499f222..4991966 100644
 --- a/src/theme.rs
 +++ b/src/theme.rs
 @@ -7,17 +7,19 @@ use egui::{Color32, FontData, FontDefinitions, FontFamily, FontId};
@@ -12425,6 +12609,17 @@ index 499f222..afa9ee0 100644
  }
  
  /// The active theme's secondary text colour, set with its chrome (read very often).
+@@ -100,9 +107,9 @@ pub fn text_dim() -> Color32 {
+ /// Light, dark, or whichever the system uses (Settings › Appearance › Mode).
+ #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+ pub enum Appearance {
+-    #[default]
+     System,
+     Light,
++    #[default]
+     Dark,
+ }
+ 
 @@ -298,6 +305,10 @@ pub fn semibold(size: f32) -> FontId {
  pub fn bold(size: f32) -> FontId {
      FontId::new(size, BOLD.clone())
@@ -21049,12 +21244,12 @@ index 0000000..3866976
 +}
 diff --git a/src/ui/onboarding.rs b/src/ui/onboarding.rs
 new file mode 100644
-index 0000000..3592a62
+index 0000000..26bca40
 --- /dev/null
 +++ b/src/ui/onboarding.rs
-@@ -0,0 +1,544 @@
+@@ -0,0 +1,578 @@
 +//! The first launch, and only the first: a welcome, the terms of use, an offer to bring
-+//! playlists over from Spotify (with or without a YouTube Music account), the outline style,
++//! playlists over from Spotify (with or without a YouTube Music account), the theme, the outline style,
 +//! and a name and photo.
 +//! Whoever already used Seven never sees it: see `App::new` for who is new.
 +
@@ -21075,6 +21270,7 @@ index 0000000..3592a62
 +    Restore,
 +    Terms,
 +    Import,
++    Theme,
 +    Outline,
 +    Profile,
 +}
@@ -21145,7 +21341,7 @@ index 0000000..3592a62
 +            let mut cu = ui.new_child(egui::UiBuilder::new().max_rect(card).layout(egui::Layout::top_down(egui::Align::Min)));
 +            cu.set_clip_rect(card.shrink(1.0));
 +            if import(app, &mut cu, card, now) {
-+                go = Some(Step::Outline);
++                go = Some(Step::Theme);
 +            }
 +            return;
 +        }
@@ -21175,6 +21371,11 @@ index 0000000..3592a62
 +                }
 +                Step::Import => {
 +                    if import(app, ui, card, now) {
++                        go = Some(Step::Theme);
++                    }
++                }
++                Step::Theme => {
++                    if appearance(app, ui) {
 +                        go = Some(Step::Outline);
 +                    }
 +                }
@@ -21212,15 +21413,16 @@ index 0000000..3592a62
 +
 +/// How far along the flow is. The shortcuts and the restore step share one place.
 +fn dots(ui: &mut Ui, step: Step) {
-+    const COUNT: usize = 7;
++    const COUNT: usize = 8;
 +    let at = match step {
 +        Step::Welcome => 0,
 +        Step::Choose => 1,
 +        Step::Keys | Step::Restore => 2,
 +        Step::Terms => 3,
 +        Step::Import => 4,
-+        Step::Outline => 5,
-+        Step::Profile => 6,
++        Step::Theme => 5,
++        Step::Outline => 6,
++        Step::Profile => 7,
 +    };
 +    let (row, _) = ui.allocate_exact_size(vec2(COUNT as f32 * 6.0 + 14.0 + (COUNT - 1) as f32 * 6.0, 6.0), Sense::hover());
 +    let mut x = row.left();
@@ -21448,6 +21650,33 @@ index 0000000..3592a62
 +        }
 +    }
 +    done
++}
++
++/// Dark, light or the system's mode: the same setting as Settings > Appearance > Mode.
++/// True when it is time for the next step.
++fn appearance(app: &mut App, ui: &mut Ui) -> bool {
++    head(ui, crate::i18n::t("Choose your theme"), crate::i18n::t("You can change it later in Settings."));
++    ui.add_space(18.0);
++    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::hover());
++    let w = (row.width() - 20.0) / 3.0;
++    for (slot, a) in [theme::Appearance::Dark, theme::Appearance::Light, theme::Appearance::System].into_iter().enumerate() {
++        let rect = Rect::from_min_size(row.min + vec2(slot as f32 * (w + 10.0), 0.0), vec2(w, row.height()));
++        let name = crate::i18n::t(a.label());
++        let resp = ui.interact(rect, egui::Id::unique(("onboarding-theme", slot)), Sense::click());
++        let resp = widgets::named(resp, name).on_hover_cursor(egui::CursorIcon::PointingHand);
++        let picked = app.appearance == a;
++        let hover = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
++        widgets::glass_plate(ui.painter(), rect, 14.0, theme::glass(if picked { 0.10 } else { 0.05 * hover }), 1.0);
++        if picked {
++            ui.painter().rect_stroke(rect, 14.0, egui::Stroke::new(1.5, theme::text()), egui::StrokeKind::Inside);
++        }
++        ui.painter().text(rect.center(), Align2::CENTER_CENTER, name, theme::semibold(14.0), theme::text());
++        if resp.clicked() {
++            app.appearance = a;
++        }
++    }
++    ui.add_space(14.0);
++    wide(ui, crate::i18n::t("Continue"), true)
 +}
 +
 +/// The edge every glass surface wears, and the dynamic island's own: four samples to pick from
@@ -28817,7 +29046,7 @@ index 05674d9..74e2aa9 100644
      } else {
          format!("{name} ({})", data_dir.display())
 diff --git a/src/webmusic.rs b/src/webmusic.rs
-index c22c839..e131286 100644
+index c22c839..a9733dd 100644
 --- a/src/webmusic.rs
 +++ b/src/webmusic.rs
 @@ -299,7 +299,7 @@ impl Session {
@@ -28829,6 +29058,89 @@ index c22c839..e131286 100644
              .to_owned();
          req(&url)?
              .header("X-Goog-Upload-Command", "upload, finalize")
+@@ -333,7 +333,7 @@ impl Session {
+             "racyCheckOk": true,
+         });
+         let resp = self.post(http, "https://music.youtube.com", "player", ("67", VERSION, UA), body).await?;
+-        decode_stream(&resp, video_id, solver, &player).await
++        decode_stream(&resp, video_id, solver, &player, false).await
+     }
+ }
+ 
+@@ -364,22 +364,60 @@ pub async fn audio_stream_anon(http: &reqwest::Client, solver: &Solver, video_id
+         .error_for_status()?
+         .json()
+         .await?;
+-    decode_stream(&resp, video_id, solver, &player).await
++    decode_stream(&resp, video_id, solver, &player, false).await
++}
++
++/// The anonymous web player with PO tokens (see `potoken.rs`): `player_token` is bound to
++/// `visitor` and goes with the request, `media_token` is bound to the video and goes on
++/// the stream's address. Without them YouTube stops the stream after its first MiB.
++pub async fn audio_stream_po(http: &reqwest::Client, solver: &Solver, video_id: &str, visitor: &str, player_token: &str, media_token: &str, opus: bool) -> anyhow::Result<Stream> {
++    let player = solver.player(http).await?;
++    let body = json!({
++        "context": {"client": {"clientName": "WEB_REMIX", "clientVersion": VERSION, "hl": "en", "gl": "US", "visitorData": visitor}},
++        "videoId": video_id,
++        "playbackContext": {"contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS", "signatureTimestamp": player.sts}},
++        "serviceIntegrityDimensions": {"poToken": player_token},
++        "contentCheckOk": true,
++        "racyCheckOk": true,
++    });
++    let resp: Value = http
++        .post("https://music.youtube.com/youtubei/v1/player?prettyPrint=false")
++        .header("User-Agent", UA)
++        .header("X-YouTube-Client-Name", "67")
++        .header("X-YouTube-Client-Version", VERSION)
++        .header("X-Goog-Visitor-Id", visitor)
++        .header("Origin", "https://music.youtube.com")
++        .header("X-Origin", "https://music.youtube.com")
++        .header("Cookie", "SOCS=CAISAiAD")
++        .timeout(std::time::Duration::from_secs(12))
++        .json(&body)
++        .send()
++        .await?
++        .error_for_status()?
++        .json()
++        .await?;
++    let mut stream = decode_stream(&resp, video_id, solver, &player, opus).await?;
++    let mut url = Url::parse(&stream.url)?;
++    url.query_pairs_mut().append_pair("pot", media_token);
++    stream.url = url.into();
++    Ok(stream)
+ }
+ 
+ /// The stream inside a WEB_REMIX player answer: its AAC format, address and the challenge
+ /// work that address needs. Signed-in and anonymous asks read the same shape.
+-async fn decode_stream(resp: &Value, video_id: &str, solver: &Solver, player: &crate::jsc::Player) -> anyhow::Result<Stream> {
++async fn decode_stream(resp: &Value, video_id: &str, solver: &Solver, player: &crate::jsc::Player, opus: bool) -> anyhow::Result<Stream> {
+     let status = &resp["playabilityStatus"];
+     if status["status"] != "OK" {
+         anyhow::bail!("{}: {}", status["status"].as_str().unwrap_or("UNPLAYABLE"), status["reason"].as_str().unwrap_or("no reason given"));
+     }
+     // 141 is Premium's 256 kbps AAC-LC; 140 is the usual 128 kbps.
+     let formats = resp["streamingData"]["adaptiveFormats"].as_array().map(Vec::as_slice).unwrap_or_default();
+-    let f = [141, 140, 139]
++    // 251 is Opus, as the visionOS player serves it.
++    let itags: &[u64] = if opus { &[251] } else { &[141, 140, 139] };
++    let f = itags
+         .iter()
+         .find_map(|itag| formats.iter().find(|f| f["itag"] == *itag))
+-        .ok_or_else(|| anyhow::anyhow!("no AAC stream in web player response"))?;
++        .ok_or_else(|| anyhow::anyhow!("no usable audio stream in web player response"))?;
+     log::info!("web music: {video_id} itag {} ({} kbps)", f["itag"], f["bitrate"].as_u64().unwrap_or(0) / 1000);
+     let size = f["contentLength"].as_str().and_then(|s| s.parse().ok()).ok_or_else(|| anyhow::anyhow!("unknown stream size"))?;
+     let duration_ms = f["approxDurationMs"].as_str().and_then(|d| d.parse().ok()).unwrap_or(0);
+@@ -408,7 +446,7 @@ async fn decode_stream(resp: &Value, video_id: &str, solver: &Solver, player: &c
+         pairs.push((sp, sig));
+     }
+     url.query_pairs_mut().clear().extend_pairs(pairs);
+-    Ok(Stream { url: url.into(), size, duration_ms, loudness_db, opus: false })
++    Ok(Stream { url: url.into(), size, duration_ms, loudness_db, opus })
+ }
+ 
+ #[cfg(test)]
 diff --git a/src/ytm.rs b/src/ytm.rs
 index 16016e6..ec81d1b 100644
 --- a/src/ytm.rs

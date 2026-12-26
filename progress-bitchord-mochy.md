@@ -1,6 +1,6 @@
 # Progress: BitChord PC x Mochy skin (handoff untuk Claude)
 
-Terakhir diperbarui: 22 Des 2026 (sesi 58fb)
+Terakhir diperbarui: 26 Des 2026 (sesi PO token cara Mochy)
 Bahasa user: Indonesia, santai. Balas dalam bahasa Indonesia.
 ATURAN KIRIM: tiap balasan yang mengubah kode, SELALU kirim ulang ketiga file bersama-sama: `seven.patch`, `RELEASE_NOTES.md`, dan file progress ini (+ `build.yml` bila berubah), supaya user tidak perlu scroll mencari.
 ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `/n`, artinya JANGAN update atau ubah file progress ini sama sekali (dan jangan kirim ulang ketiga file hanya karena itu). File progress, `seven.patch`, dan `RELEASE_NOTES.md` HANYA diubah/dikirim ulang bila ada HASIL PATCH BARU (perubahan kode). Pertanyaan, penjelasan, bantuan di luar kode (misal isi deskripsi repo GitHub), dan balasan tanpa perubahan kode tidak menyentuh progress.
@@ -8,11 +8,11 @@ ATURAN /n (dari user, berlaku seterusnya): bila pesan user diawali atau berisi `
 ## >>> BACA INI DULU (status aktual, diverifikasi dari isi `seven.patch` 29 Nov 2026) <<<
 File ini TIDAK berurutan waktu dan sebagian nomor sesi ganda (hasil beberapa chat Claude yang berbeda). Yang menentukan adalah ISI PATCH, bukan urutan di sini. Bagian yang sudah tidak berlaku diberi tanda **[USANG]**; nomor ganda diberi huruf (41B, 43B, 44B, 45B, 46B, 46C).
 Pegangan:
-1. **Video (tombol V) = ORIGINAL BitChord.** `motion.rs`, `innertube.rs`, dan pencarian video di `backend.rs` TIDAK diubah patch (sesi 44B mengembalikannya). Semua yang menyangkut streaming relay loopback, badge "Finding/Loading/Downloading video", badge "Not found", `youtube_video`, `search_videos` (sesi 43B, 55, 56) TIDAK ADA di patch. Jangan dianggap ada.
+1. **Video (tombol V) = ORIGINAL BitChord.** `motion.rs` dan pencarian video di `backend.rs` TIDAK diubah patch (sesi 44B mengembalikannya). Sejak 26 Des `innertube.rs` diubah, hanya untuk menambah audio HLS. Semua yang menyangkut streaming relay loopback, badge "Finding/Loading/Downloading video", badge "Not found", `youtube_video`, `search_videos` (sesi 43B, 55, 56) TIDAK ADA di patch. Jangan dianggap ada.
 2. **[USANG sebagian: sesi 58bv MENGHAPUS setelan Settings > Window > Fix flicker; 1 px ekstra kini SELALU aktif, lihat 58bv.]** **Fix flicker saat launch (`preset_fix_flicker`, sesi 58b) DICABUT** (dikira penyebab "Not responding" saat launch, tapi penyebab SEBENARNYA ditemukan di Sesi 58j: deadlock `ctx.cumulative_pass_nr()` di dalam `ctx.data_mut` pada `hero.rs`, bagian morph 58b; pencabutan flicker preset mungkin tidak bersalah). Setelan Settings > Window > Fix flicker tetap ada (default OFF) dan disalin di frame pertama seperti sebelum 58b. Kedip saat launch BELUM diperbaiki. Jangan menambah lagi pengaturan ukuran jendela saat window dibuat tanpa uji di PC.
 3. **Kode mati dibersihkan (sesi 58i):** `shell::sidebar` (+ `sidebar_material`, `sidebar_collapse`, `SIDEBAR_W`, `RAIL_W`), `shell::rim_shapes`, `fx::wave` (seekbar bergelombang), `fx::roomy`, `Cache::refresh` dihapus. Rujukan lama ke fungsi-fungsi itu di bawah sudah usang. Seekbar = rata (`fx::flat_fill`).
 4. **Ada di patch (aktual):** rail kiri + glass OLED, carousel Home, morph ucapan -> "Home" (`fx::pinned_head`), Settings (Updates, Storage, Window, Playback termasuk "Match Windows volume" di `sysvol.rs`, default OFF), pin/geser baris rail, kartu shortcut `?` atau `/` (`help.rs`), updater di dalam app (dialog, Minimize -> kartu mini, riwayat versi), notice offline + Retry, Clock mode (versi sederhana), light mode, picker output, gesture touchpad.
-5. **Tidak pernah dikompil oleh Claude** (sandbox tanpa cargo/crate). Yang terbukti hanya build GitHub Actions milik user; bagian sesi 55-58 belum ada konfirmasi build hijau.
+5. **Sejak 26 Des bisa dikompil di sandbox** (`cargo check` Linux, Rust 1.100.1 dari conda-forge; apt: libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev libdbus-1-dev). Kode khusus Windows tetap hanya teruji lewat GitHub Actions. Catatan lama: Yang terbukti hanya build GitHub Actions milik user; bagian sesi 55-58 belum ada konfirmasi build hijau.
 6. Jendela "ping" saat Restart to update sudah hilang (sesi 58g): hanya `CREATE_NO_WINDOW`, bukan `DETACHED_PROCESS`.
 
 ## Tujuan
@@ -1890,3 +1890,23 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Hasil tes user: rustls dan IPv6 dimatikan tetap 403; Android, browser laptop, hotspot HP lancar/aman (kecuali aplikasi Windows).
 - [x] `stream.rs::diagnose_403`: sekali per proses, pada 403 pertama untuk blok > 0 (Ranging::Query), mengirim 2 byte yang sama dengan 8 cara (rustls, HTTP/1.1, IPv4, IPv6, header Range, tanpa UA, UA browser, blok pertama sebagai kontrol) dan mencatat "403 probe [...]: HTTP nnn" di log. Hanya diagnostik; hapus setelah penyebab ketemu.
 - [ ] Belum dikompil. Risiko: `local_address`, `http1_only` ada di reqwest 0.12; bila CI mengeluh, hapus baris probe yang bersangkutan.
+
+## Sesi 26 Des: fallback HLS (penyebab lagu berhenti)
+- Log user: 403 pada semua range >= 1048576 (visionOS tanpa PO token). Probe lama di 786432 lolos, jadi tidak terdeteksi.
+- [x] Backport ytm-rs PR #90: src/hls.rs (baru), stream::Media, Source::VisionOsHls; probe dipindah ke 1048576.
+- [x] cargo check --all-targets lolos di Linux (Rust 1.100.1). Build Windows dan pemutaran: berhasil menurut user (26 Des).
+- Belum: download dan video musik masih pakai stream file. Android (android.patch) belum diubah.
+- diagnose_403 masih ada, boleh dihapus setelah terbukti beres.
+- HLS sudah dites user: berhasil (26 Des). Dipilih tetap HLS; PO token (cara Mochy) tidak dikerjakan dulu.
+- [x] Onboarding: langkah Step::Theme (Dark/Light/System), default Appearance jadi Dark. cargo check lolos, tampilan belum dites.
+- Permintaan "Visualizer default off untuk pengguna baru": sudah off dari sebelumnya (`visualizer` hanya aktif bila tersimpan "1"), tidak ada perubahan kode.
+
+## Sesi 26 Des (lanjutan): PO token cara Mochy
+- [x] src/potoken.rs: BotGuard di WebView tersembunyi (child `--potoken`, halaman youtube.com/robots.txt, att/get + GenerateIT). webmusic::audio_stream_po (WEB_REMIX anonim, pot=). backend: Source::WebPo, uncut_stream(): PO dulu, lalu HLS; po_off bila gagal (sampai app ditutup).
+- [x] cargo check + cargo test (336 lolos) di Linux; script JS diuji dengan jawaban tiruan.
+- [ ] BELUM diuji ke YouTube asli / Windows. Baris log: `web player with PO token: <id>` (berhasil) atau `PO token route failed (...)` / `PO token stream is cut off too` (jatuh ke HLS).
+- Kalau gagal terus, hapus jalur WebPo saja; HLS tetap berdiri sendiri.
+
+## Sesi 26 Des (lanjutan 2): buang percobaan lama 403
+- [x] Dihapus: `use_rustls_tls()` di proxy.rs build_for (yang di lyrics.rs tetap), `diagnose_403` di stream.rs, retry visitor ID baru di backend.rs resolve. Bullet rustls di RELEASE_NOTES dihapus.
+- HLS dites user saat rustls masih terpasang; setelah dihapus BELUM dites di Windows.

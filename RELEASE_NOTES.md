@@ -1,3 +1,17 @@
+## Opus again where songs were being cut off (experimental)
+
+- Where YouTube stops a song after its first 1 MiB, Seven now first tries the web player with a PO token, made in a hidden WebView. That gives Opus, and lets downloads complete.
+- If that doesn't work, it falls back to the AAC 128 HLS stream as before.
+
+## Pick your theme on first launch
+
+- The welcome flow now asks Dark, Light or System, the same setting as Settings > Appearance > Mode. Dark is the default.
+
+## Songs no longer stop around 45 seconds
+
+- Where YouTube refuses the rest of a song after its first 1 MiB (HTTP 403), Seven now plays it from the HLS segments of the same player. Seeking past that point works too.
+- On those networks songs play as AAC 128 instead of Opus.
+
 ## Search key
 
 - Search is on S by default (it was Ctrl F). It waits while a text box is taking letters, so typing an S in the Settings search or any other box no longer jumps to song search. A Search key you set yourself to a plain letter behaves the same; Ctrl F, if you pick it, still works from inside a box.
@@ -9,7 +23,6 @@
 ## Songs that start and go silent
 
 - When YouTube cuts a song's stream off after its first seconds (the song starts, goes silent and the spinner turns), Seven now notices before playing and tries the next way of playing the song instead of getting stuck.
-- YouTube Music and its streams now connect the way the Android app does (rustls instead of the Windows system stack), which YouTube was cutting off partway through a song on some PCs.
 
 ## Download a whole album or playlist
 
