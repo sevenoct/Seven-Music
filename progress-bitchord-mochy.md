@@ -1857,3 +1857,19 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Tidak dibawa: kode izin Android (`can_delete_files`, `ask_storage`), cache embedded art, menu grup select.
 - [ ] Belum dikompil (cek log CI). Cek: Download album membuat kotak + progres; lagu bawaan tidak muncul di Downloaded; chip Downloaded; tombol Delete saat select lagu downloaded/local; hapus playlist hasil unduhan menghapus filenya.
 - Perbaikan dari log CI (24 Des): `CAN_OPEN_FOLDER` (konstanta Android) dihapus dari menu More Downloaded; `PlayShuffled(tracks.to_vec())` di `device_page` (tracks kini `Arc<Vec<Track>>`). Log hanya menunjukkan 2 error itu; error borrow-check (kalau ada) baru muncul di build berikutnya.
+
+## Sesi 58ff (lagu tanpa suara + spinner muter)
+- Laporan user (26 Des 2026) + `seven.log`: stream visionOS menjawab 403 untuk range di atas ±768 KiB (blok 786432 dst.); refresh URL berulang tidak membantu, lagu mulai lalu senyap dan spinner terus; seek jauh memunculkan "Couldn't jump to that point".
+- [x] `backend.rs`: `plays_past_first_blocks(&ResolvedStream)` mengambil 2 byte di offset 786432 (`&range=`); bila 403, hasil visionOS dianggap gagal dan `resolve()` lanjut ke rantai yang sudah ada (web player, lalu yt-dlp bila ada akun). Selain 403 (jaringan lambat) dianggap lolos.
+- Batas: dugaan sebab ada di sisi YouTube; tanpa jaringan ke YouTube perbaikan ini tidak bisa diuji. Bila web player anonim juga terpotong dan akun tidak ada, lagu tetap gagal (kini dengan pesan error, bukan spinner).
+- [ ] Belum dikompil (cek log CI). Cek di log: baris "the stream refuses ranges past the first blocks (403)" lalu "visionOS unavailable"; lagu tetap bersuara lewat web player/yt-dlp.
+
+## Sesi 58fg (clock mode dan player maximize sinkron)
+- Permintaan user (26 Des 2026): Up next / Lyrics di clock mode dan player maximize saling mengikuti, buka dan tutup.
+- [x] `nowplaying.rs`: `clock_lyrics` kini dihitung tiap frame dari `np_tab == Lyrics` (blok "Up next menggantikan kata" dihapus); tombol Lyrics clock mengganti `np_tab` Lyrics/Art. `actions.rs`: tombol L di clock mode melakukan hal yang sama. Up next sudah memakai `np_tab` bersama.
+- [ ] Belum dikompil. Cek: buka Up next/Lyrics di player lalu tekan C (clock ikut terbuka), dan sebaliknya; menutup di satu sisi menutup di sisi lain.
+
+## Sesi 58fh (tombol Search = S)
+- Permintaan user (26 Des 2026): default Search jadi S; mengetik S di kotak cari Settings malah membuka pencarian lagu.
+- [x] `keys.rs`: default Search `S`, guard `NotTyping`; di `pressed()` Search yang terikat tombol polos (tanpa Ctrl/Alt) selalu diperlakukan `NotTyping` (penyebab bug: guard `Anywhere` tetap aktif saat mengetik). Tes default diperbarui. Pengguna lama yang tidak mengubah tombol ini ikut pindah dari Ctrl F ke S (yang sudah mengubah sendiri tetap).
+- [ ] Belum dikompil. Cek: S di luar kotak membuka Search; S di kotak cari Settings hanya mengetik; Settings > Keyboard menampilkan S.

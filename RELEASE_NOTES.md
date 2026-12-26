@@ -1,3 +1,15 @@
+## Search key
+
+- Search is on S by default (it was Ctrl F). It waits while a text box is taking letters, so typing an S in the Settings search or any other box no longer jumps to song search. A Search key you set yourself to a plain letter behaves the same; Ctrl F, if you pick it, still works from inside a box.
+
+## Clock mode and the full player agree
+
+- Up next and Lyrics are one setting for Clock mode and the maximized player: open Up next or the lyrics in one and the other has them open too, and closing them closes both.
+
+## Songs that start and go silent
+
+- When YouTube cuts a song's stream off after its first seconds (the song starts, goes silent and the spinner turns), Seven now notices before playing and tries the next way of playing the song instead of getting stuck.
+
 ## Download a whole album or playlist
 
 - Download album / Download playlist in the menu of an album or playlist saves every song and keeps the release as a list of its own: a tile with its cover in All Playlists, in the Downloaded page, and (for albums) in Albums too. Download again to add songs it got since; songs already saved are skipped.
