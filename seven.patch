@@ -11202,6 +11202,72 @@ index 0000000000000000000000000000000000000000..2f015c98f922bf8ac699f909584c07af
 +        assert!(c[c.len() - 1].abs() < 0.01);
 +    }
 +}
+diff --git a/src/stream.rs b/src/stream.rs
+index 5d001145c197410d9d31935aa4b78f5743db5d21..cc2397d98091fa6795857eee47ab7b2b070bb509 100644
+--- a/src/stream.rs
++++ b/src/stream.rs
+@@ -336,7 +336,11 @@ pub async fn download(http: reqwest::Client, url: String, ua: String, shared: Ar
+                             shared.put(idx, data);
+                             break;
+                         }
+-                        Err(e) if is_forbidden(&e) && slot.renew(version).await => {}
++                        Err(e) if is_forbidden(&e) && slot.renew(version).await => {
++                            if ranging == Ranging::Query && a > 0 {
++                                tokio::spawn(diagnose_403(url.clone(), ua.to_string()));
++                            }
++                        }
+                         Err(e) if attempt < RETRIES => {
+                             attempt += 1;
+                             let delay_ms = 400 * (attempt * attempt) as u64;
+@@ -786,3 +790,48 @@ mod tests {
+         assert!((second as i64 - 48_000).abs() < 200, "the 44.1 kHz song came out as {second} frames, not 48000");
+     }
+ }
++
++/// Once per run, on the first 403 past the first blocks: asks for the same two bytes in
++/// several ways and logs which of them YouTube answers, so the log says what it is refusing
++/// (the address family, the protocol version, the header, the way the range
++/// is asked). Costs a few small requests, once.
++async fn diagnose_403(url: String, ua: String) {
++    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
++    static ONCE: std::sync::Once = std::sync::Once::new();
++    let mut first = false;
++    ONCE.call_once(|| first = true);
++    if !first {
++        return;
++    }
++    const AT: u64 = 786_432;
++    let base = || crate::proxy::apply(reqwest::Client::builder()).connect_timeout(Duration::from_secs(8)).timeout(Duration::from_secs(10));
++    let far = format!("{url}&range={AT}-{}", AT + 1);
++    let near = format!("{url}&range=0-1");
++    let header = format!("bytes={AT}-{}", AT + 1);
++    async fn probe(name: &str, b: reqwest::ClientBuilder, url: &str, range: Option<&str>, ua: Option<&str>) {
++        let Ok(client) = b.build() else {
++            log::info!("403 probe [{name}]: no client");
++            return;
++        };
++        let mut req = client.get(url);
++        if let Some(u) = ua {
++            req = req.header("User-Agent", u);
++        }
++        if let Some(r) = range {
++            req = req.header("Range", r);
++        }
++        match req.send().await {
++            Ok(r) => log::info!("403 probe [{name}]: HTTP {}", r.status().as_u16()),
++            Err(e) => log::info!("403 probe [{name}]: {}", e.without_url()),
++        }
++    }
++    let ua = Some(ua.as_str());
++    probe("far block, rustls, query range", base().use_rustls_tls(), &far, None, ua).await;
++    probe("far block, HTTP/1.1 only", base().use_rustls_tls().http1_only(), &far, None, ua).await;
++    probe("far block, IPv4 only", base().use_rustls_tls().local_address(IpAddr::V4(Ipv4Addr::UNSPECIFIED)), &far, None, ua).await;
++    probe("far block, IPv6 only", base().use_rustls_tls().local_address(IpAddr::V6(Ipv6Addr::UNSPECIFIED)), &far, None, ua).await;
++    probe("far block, Range header", base().use_rustls_tls(), &url, Some(&header), ua).await;
++    probe("far block, no user agent", base().use_rustls_tls(), &far, None, None).await;
++    probe("far block, browser user agent", base().use_rustls_tls(), &far, None, Some(crate::proxy::UA)).await;
++    probe("first block (control)", base().use_rustls_tls(), &near, None, ua).await;
++}
 diff --git a/src/sysvol.rs b/src/sysvol.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..842ec45498b0af9a0a5fb90358910d1044f1914e

@@ -1885,3 +1885,8 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [ ] Belum dikompil dan ini masih DUGAAN. Cek: lagu bermasalah kini tanpa 403; proxy/VPN perusahaan masih jalan (akar sertifikat sistem).
 
 - Perbaikan dari log CI (26 Des): E0382 di `backend.rs::resolve` (`opus` dipakai dua kali, tipe `stream::Format` tidak `Copy`) -> panggilan pertama memakai `opus.clone()`. Log hanya menunjukkan 1 error ini.
+
+## Sesi 58ff-d (diagnostik 403, sementara)
+- Hasil tes user: rustls dan IPv6 dimatikan tetap 403; Android, browser laptop, hotspot HP lancar/aman (kecuali aplikasi Windows).
+- [x] `stream.rs::diagnose_403`: sekali per proses, pada 403 pertama untuk blok > 0 (Ranging::Query), mengirim 2 byte yang sama dengan 8 cara (rustls, HTTP/1.1, IPv4, IPv6, header Range, tanpa UA, UA browser, blok pertama sebagai kontrol) dan mencatat "403 probe [...]: HTTP nnn" di log. Hanya diagnostik; hapus setelah penyebab ketemu.
+- [ ] Belum dikompil. Risiko: `local_address`, `http1_only` ada di reqwest 0.12; bila CI mengeluh, hapus baris probe yang bersangkutan.
