@@ -1,3 +1,19 @@
+## The top search card follows your outline
+
+- With Specular 26 or 27 the big result card wears the same rim; Default and No outline look as before.
+
+## Only the tabs stay while you scroll results
+
+- On a results page the Search title and box scroll away; the result tabs stay at the top.
+
+## Full screen player with the taskbar showing
+
+- In a maximized window, the player and Clock mode now cover the taskbar too, also when it isn't auto-hidden. Closing the player brings the maximized window back.
+
+## A tidier Search page before you type
+
+- Your last two searches are on the left, random play is on the right, and the result tabs appear once there is something to filter.
+
 ## Search has its title again
 
 - "Search" now stands above the search box, as "Settings" does.

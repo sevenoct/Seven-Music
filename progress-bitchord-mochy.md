@@ -1943,3 +1943,13 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 ## Sesi 27 Des: tab In Library diperluas
 - [x] search_library(): lagu disukai + download (tanpa duplikat, maks 100 saat ada query), playlist lokal + akun, album tersimpan + download, artis dari lagu disukai. Query kosong: daftar download seperti dulu. cargo check Windows lolos, belum dites.
 - [x] 27 Des: judul "Search" di atas kotak pencarian (search_head pakai page_title, sama seperti Settings). cargo check Windows lolos.
+
+## Sesi 27 Des: halaman awal Search
+- [x] Sebelum mencari: kiri 2 riwayat kata pencarian (`query_history`, ikon jam dalam lingkaran, tombol x), kanan random play (search_roll); ditumpuk bila sempit. Tab hasil hanya muncul setelah mencari; random play tidak tampil di halaman hasil (tombol R di sana membuka kartu roll).
+- [x] Grid "Recently Searched" (yang DIBUKA dari hasil) tetap ada di bawah riwayat ketikan; beda dengan `query_history` (yang DIKETIK). Jangan dihapus (koreksi user).
+
+## Sesi 27 Des: player/clock menutupi taskbar
+- [x] ui/actions.rs cover_taskbar(): jendela maximize + taskbar tidak auto-hide + player/clock terbuka -> crate::fullscreen::set(true) tanpa mengubah tata letak; lepas saat player ditutup, mini player, atau app ditutup; tombol maximize mengembalikan (Declined sampai player ditutup). Hanya dengan title bar sendiri.
+- cargo check Windows lolos; BELUM dites di Windows.
+- [x] 27 Des: halaman hasil Search: judul + kotak ikut scroll, hanya chip tab yang tertahan (digambar ulang di atas hasil, `search-chips-stuck`). Halaman awal tetap diam. cargo check Windows lolos, tampilan BELUM dites.
+- [x] 27 Des: top_card pencarian pakai specular_rim bila outline umum Specular 26/27; Default/No outline tidak berubah. cargo check Windows lolos.
