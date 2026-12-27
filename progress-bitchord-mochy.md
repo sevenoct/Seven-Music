@@ -1924,3 +1924,8 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 ## Sesi 26 Des (lanjutan 5): opsi Theme's font dihapus
 - [x] pages.rs font_picker: baris "Theme's font" dihapus; pilihan tersimpan kosong -> SF Pro Display (ui/mod.rs). Akibatnya font bawaan tiap preset tidak dipakai lagi (font yang sama masih bisa dipilih manual). Inter tetap ada.
 - cargo test 337 lolos di Linux; tampilan belum dites.
+
+## Sesi 27 Des: FPS menu titik tiga dynamic island
+- Penyebab (dibaca di kode eframe 0.37): jendela tersembunyi dibatasi 100 ms per frame; menu island digambar dari jendela utama.
+- [x] Hover menu digambar di thread island (`State.menu_hover`, `island_menu::Host` di Arc<Mutex>); klik tetap lewat player (jeda sampai ~0,1 dtk). Raster: segitiga polos membaca tekstur sekali.
+- [x] cargo check lolos untuk x86_64-pc-windows-gnu. BELUM dites jalan di Windows; test unit tidak dijalankan ulang.

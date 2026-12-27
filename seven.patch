@@ -9233,10 +9233,10 @@ index bcb7bcd..c893396 100644
 +}
 diff --git a/src/island.rs b/src/island.rs
 new file mode 100644
-index 0000000..9125b21
+index 0000000..67d4c7d
 --- /dev/null
 +++ b/src/island.rs
-@@ -0,0 +1,1915 @@
+@@ -0,0 +1,1935 @@
 +//! The dynamic island: a small pill at the top of the screen that shows what is playing
 +//! while Seven is minimized or in the tray, and grows into the player's controls under the
 +//! pointer. It is a window of its own, drawn here with the app's fonts, so it keeps working
@@ -9351,6 +9351,8 @@ index 0000000..9125b21
 +    /// The open menu's picture, and how it ended.
 +    pub menu: Option<Arc<MenuImage>>,
 +    pub menu_done: Option<MenuDone>,
++    /// Repaints the open menu for a pointer position, on the island's own thread.
++    pub menu_hover: Option<MenuHover>,
 +}
 +
 +impl Default for State {
@@ -9382,6 +9384,7 @@ index 0000000..9125b21
 +            target: None,
 +            menu: None,
 +            menu_done: None,
++            menu_hover: None,
 +        }
 +    }
 +}
@@ -9426,6 +9429,10 @@ index 0000000..9125b21
 +}
 +
 +/// A handle that writes the island's state from anywhere (a download finishing, say).
++/// The player's window is hidden while the island shows, and eframe runs a hidden window
++/// at 10 fps at most: hover is painted here instead. Clicks still go to the player.
++pub type MenuHover = Arc<dyn Fn(Option<(f32, f32)>) -> Option<Arc<MenuImage>> + Send + Sync>;
++
 +#[derive(Clone)]
 +pub struct Link(Arc<Shared>);
 +
@@ -10701,7 +10708,10 @@ index 0000000..9125b21
 +                an.menu = Some(Menu { ax: mx, ay: my, away: None, right: false, sent: None });
 +                an.menu_t = 0.0;
 +                an.drag = Drag::None;
-+                lock(&shared.state).menu = None;
++                {
++                    let mut s = lock(&shared.state);
++                    (s.menu, s.menu_hover) = (None, None);
++                }
 +                send(&shared, Cmd::MenuOpen(p));
 +            }
 +            let down = DOWN.load(Ordering::Relaxed);
@@ -10722,7 +10732,14 @@ index 0000000..9125b21
 +                let at = on_menu.then_some((mx - r[0], my - r[1]));
 +                if at != m.sent {
 +                    m.sent = at;
-+                    send(&shared, Cmd::MenuPointer(at, None));
++                    match &st.menu_hover {
++                        Some(hover) => {
++                            if let Some(image) = hover(at) {
++                                lock(&shared.state).menu = Some(image);
++                            }
++                        }
++                        None => send(&shared, Cmd::MenuPointer(at, None)),
++                    }
 +                }
 +            }
 +            if RELEASED.swap(false, Ordering::Relaxed) {
@@ -10761,7 +10778,10 @@ index 0000000..9125b21
 +                            // Under the dots, its right edge on theirs.
 +                            an.menu = Some(Menu { ax: z.more.0 + 14.0 * p, ay: z.more.1 + 14.0 * p, away: None, right: true, sent: None });
 +                            an.menu_t = 0.0;
-+                            lock(&shared.state).menu = None;
++                            {
++                                let mut s = lock(&shared.state);
++                                (s.menu, s.menu_hover) = (None, None);
++                            }
 +                            send(&shared, Cmd::MenuOpen(p));
 +                        }
 +                        Hit::Row(i) => {
@@ -13617,16 +13637,17 @@ index 420d560..e0ef37e 100644
      }
 diff --git a/src/ui/dynamic_island.rs b/src/ui/dynamic_island.rs
 new file mode 100644
-index 0000000..a032be5
+index 0000000..69bfa5f
 --- /dev/null
 +++ b/src/ui/dynamic_island.rs
-@@ -0,0 +1,418 @@
+@@ -0,0 +1,430 @@
 +//! Feeding the dynamic island (island.rs) with the player's state and doing what it asks.
 +//!
 +//! It is shown whenever Seven is not the window in front: minimized, in the tray, or behind
 +//! another app. The mini player counts like the main window (in front: no island). Everything
 +//! else about when it appears or fades is the island's own business.
 +
++use std::sync::Mutex;
 +use std::sync::atomic::Ordering;
 +use std::hash::{Hash, Hasher};
 +use std::sync::Arc;
@@ -13763,13 +13784,18 @@ index 0000000..a032be5
 +                    ctx.request_repaint();
 +                }
 +                Cmd::MenuOpen(scale) => {
-+                    self.island_menu = self.shown().cloned().map(|t| island_menu::Host::new(ctx, t, scale));
++                    self.island_menu = self.shown().cloned().map(|t| Arc::new(Mutex::new(island_menu::Host::new(ctx, t, scale))));
 +                    // Twice: egui only knows where the rows are on the second pass.
 +                    self.island_menu_pass(ctx, None, None);
 +                    self.island_menu_pass(ctx, None, None);
 +                }
 +                Cmd::MenuPointer(at, press) => self.island_menu_pass(ctx, at, press),
-+                Cmd::MenuClose => self.island_menu = None,
++                Cmd::MenuClose => {
++                    self.island_menu = None;
++                    if let Some(island) = &self.island {
++                        island.set(|s| s.menu_hover = None);
++                    }
++                }
 +            }
 +        }
 +
@@ -13982,9 +14008,10 @@ index 0000000..a032be5
 +    /// Runs the island's menu once with the pointer as given, hands the island its new
 +    /// picture and does whatever was chosen.
 +    fn island_menu_pass(&mut self, ctx: &egui::Context, at: Option<(f32, f32)>, press: Option<bool>) {
-+        let liked = self.island_menu.as_ref().is_some_and(|m| self.liked.contains(m.song()));
++        let Some(host) = self.island_menu.clone() else { return };
 +        let style = self.island_style();
-+        let Some(menu) = self.island_menu.as_mut() else { return };
++        let mut menu = host.lock().unwrap_or_else(|e| e.into_inner());
++        let liked = self.liked.contains(menu.song());
 +        // The island is always dark, whatever the app's pages are set to.
 +        menu.style = style;
 +        let was = crate::theme::set_mode(ctx, false);
@@ -14000,6 +14027,9 @@ index 0000000..a032be5
 +            shown = menu.pass(liked, &self.output_devices, device, at, None);
 +        }
 +        crate::theme::set_mode(ctx, was);
++        menu.remember(liked, &self.output_devices, self.output_device.as_ref().map(|(id, _)| id.as_str()));
++        // Released before anything below, which takes the island's lock.
++        drop(menu);
 +        let mut done = None;
 +        if shown.hide {
 +            self.island_hidden = true;
@@ -14035,6 +14065,8 @@ index 0000000..a032be5
 +                    s.menu = Some(image);
 +                }
 +                s.menu_done = done;
++                let host = host.clone();
++                s.menu_hover = done.is_none().then(|| -> crate::island::MenuHover { Arc::new(move |at| host.lock().unwrap_or_else(|e| e.into_inner()).hover(at)) });
 +            });
 +        }
 +    }
@@ -17083,10 +17115,10 @@ index fdc7f0e..18a43be 100644
      /// Close the app so the downloaded update installs, then relaunch it.
 diff --git a/src/ui/island_menu.rs b/src/ui/island_menu.rs
 new file mode 100644
-index 0000000..7b0392e
+index 0000000..af1e0e5
 --- /dev/null
 +++ b/src/ui/island_menu.rs
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,250 @@
 +//! The dynamic island's menu. It is the app's own song menu (`widgets::song_menu`) with "Hide
 +//! dynamic island", "Output" and "Gacha music" on top; Output swaps in the player's own device list. The island has its own window and Seven's is hidden then, so the
 +//! menu runs here in an egui context of its own, is painted to a picture, and the island
@@ -17117,6 +17149,10 @@ index 0000000..7b0392e
 +    pub output: bool,
 +    /// The island's outline, which its menu wears too.
 +    pub style: u8,
++    /// What the last pass from the player saw, for the hover passes.
++    liked: bool,
++    devices: Vec<OutputDevice>,
++    device: Option<String>,
 +}
 +
 +#[derive(Default)]
@@ -17140,7 +17176,24 @@ index 0000000..7b0392e
 +        let was = theme::set_mode(main, false);
 +        theme::install_style(&ctx);
 +        theme::set_mode(main, was);
-+        Self { ctx, textures: HashMap::new(), track, scale: scale.max(0.5), origin: Pos2::ZERO, started: std::time::Instant::now(), output: false, style: 0 }
++        Self { ctx, textures: HashMap::new(), track, scale: scale.max(0.5), origin: Pos2::ZERO, started: std::time::Instant::now(), output: false, style: 0, liked: false, devices: Vec::new(), device: None }
++    }
++
++    /// Keeps what a hover pass needs.
++    pub fn remember(&mut self, liked: bool, devices: &[OutputDevice], device: Option<&str>) {
++        self.liked = liked;
++        self.devices = devices.to_vec();
++        self.device = device.map(str::to_owned);
++    }
++
++    /// The menu's picture with the pointer at `at`; nothing is chosen by this.
++    pub fn hover(&mut self, at: Option<(f32, f32)>) -> Option<Arc<MenuImage>> {
++        // Always dark, as in the player's passes. The mode is global, so put it back.
++        let was = theme::set_mode(&self.ctx, false);
++        let (devices, device) = (self.devices.clone(), self.device.clone());
++        let shown = self.pass(self.liked, &devices, device.as_deref(), at, None);
++        theme::set_mode(&self.ctx, was);
++        shown.image
 +    }
 +
 +    /// The id of the menu's song.
@@ -17266,6 +17319,7 @@ index 0000000..7b0392e
 +                // A pixel centred on an edge two triangles share must be painted once only.
 +                let top_left = |a: Pos2, b: Pos2| (a.y == b.y && b.x > a.x) || b.y < a.y;
 +                let sides = [(v[1].pos, v[2].pos), (v[2].pos, v[0].pos), (v[0].pos, v[1].pos)];
++                let flat = (v[0].uv == v[1].uv && v[1].uv == v[2].uv).then(|| sample(tex, v[0].uv.x, v[0].uv.y));
 +                for j in y0..y1.min(h) {
 +                    for i in x0..x1.min(w) {
 +                        let p = pos2(i as f32 + 0.5, j as f32 + 0.5);
@@ -17274,9 +17328,11 @@ index 0000000..7b0392e
 +                            continue;
 +                        }
 +                        let l = e.map(|e| e / area);
-+                        let u = l[0] * v[0].uv.x + l[1] * v[1].uv.x + l[2] * v[2].uv.x;
-+                        let t = l[0] * v[0].uv.y + l[1] * v[1].uv.y + l[2] * v[2].uv.y;
-+                        let texel = sample(tex, u, t);
++                        let texel = flat.unwrap_or_else(|| {
++                            let u = l[0] * v[0].uv.x + l[1] * v[1].uv.x + l[2] * v[2].uv.x;
++                            let t = l[0] * v[0].uv.y + l[1] * v[1].uv.y + l[2] * v[2].uv.y;
++                            sample(tex, u, t)
++                        });
 +                        let mut src = [0.0_f32; 4];
 +                        for c in 0..4 {
 +                            let tint = l[0] * f32::from(v[0].color.to_array()[c]) + l[1] * f32::from(v[1].color.to_array()[c]) + l[2] * f32::from(v[2].color.to_array()[c]);
@@ -17703,7 +17759,7 @@ index 249fb6f..41dcc26 100644
      }
  
 diff --git a/src/ui/mod.rs b/src/ui/mod.rs
-index 252e6b9..5c941bf 100644
+index 252e6b9..9b9f8a3 100644
 --- a/src/ui/mod.rs
 +++ b/src/ui/mod.rs
 @@ -9,7 +9,18 @@ mod backdrop;
@@ -17869,7 +17925,7 @@ index 252e6b9..5c941bf 100644
 +    /// Whether the shown song is a file on disk, looked up at most once a second.
 +    island_file: Option<(String, std::time::Instant, bool)>,
 +    /// The island's menu while it is open.
-+    island_menu: Option<island_menu::Host>,
++    island_menu: Option<std::sync::Arc<std::sync::Mutex<island_menu::Host>>>,
 +    /// The weekly recap while it is open.
 +    recap: Option<recap::Open>,
 +    /// Match Windows volume: the player's volume and the Windows master volume follow each

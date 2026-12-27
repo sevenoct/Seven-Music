@@ -1,3 +1,7 @@
+## Smoother menu on the dynamic island
+
+- The three-dot menu on the dynamic island was repainted by Seven's hidden window, which runs at 10 fps at most. Hovering it is now painted by the island itself, and its flat areas are drawn faster.
+
 ## SF Pro Display is the default font
 
 - New installs start in SF Pro Display. If you were on Inter, the update moves you to SF Pro Display once; you can pick Inter again in Settings > Appearance and it stays.
