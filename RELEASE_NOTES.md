@@ -1,3 +1,20 @@
+## Search has its title again
+
+- "Search" now stands above the search box, as "Settings" does.
+
+## In Library searches your whole library
+
+- The In Library tab now finds liked and downloaded songs, your playlists, saved albums and the artists you like, not only downloads.
+
+## Playlists in search
+
+- Search now also finds playlists made by listeners, not only YouTube Music's own, and the top card can be a playlist.
+
+## Search tabs
+
+- Search has All, Songs, Videos, Albums, Artists, Playlists and In Library tabs.
+- All shows your own matching playlists and liked songs, then songs with See all, albums, artists, playlists and videos. Whatever the query names (an artist, a song or an album, small typos included) gets a big card at the top with its kind and a play button.
+
 ## Smoother menu on the dynamic island
 
 - The three-dot menu on the dynamic island was repainted by Seven's hidden window, which runs at 10 fps at most. Hovering it is now painted by the island itself, and its flat areas are drawn faster.

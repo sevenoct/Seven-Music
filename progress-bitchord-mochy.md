@@ -1929,3 +1929,17 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - Penyebab (dibaca di kode eframe 0.37): jendela tersembunyi dibatasi 100 ms per frame; menu island digambar dari jendela utama.
 - [x] Hover menu digambar di thread island (`State.menu_hover`, `island_menu::Host` di Arc<Mutex>); klik tetap lewat player (jeda sampai ~0,1 dtk). Raster: segitiga polos membaca tekstur sekali.
 - [x] cargo check lolos untuk x86_64-pc-windows-gnu. BELUM dites jalan di Windows; test unit tidak dijalankan ulang.
+
+## Sesi 27 Des: tab pencarian
+- [x] ui/pages.rs: enum SearchTab (All/Songs/Videos/Albums/Artists/Playlists) + chip "In Library"; tab All: 1 top result, "From your library" (playlist + lagu disukai yang cocok), 4 lagu + See all, baris artis/album/playlist/video. Chip "Online" diganti "All". Tab kembali ke All saat query baru.
+- [x] cargo check x86_64-pc-windows-gnu lolos. Tampilan BELUM dites.
+- Urutan tab All (permintaan user): [kartu artis jika query = artis] -> From your library -> Songs -> Albums -> Artists -> Playlists -> Music Videos. Kartu "top result" untuk lagu dihapus. `searched_artist`: nama sama persis, atau sebagian nama (>=3 huruf) dan >=2 dari 5 lagu teratas miliknya. Test `search_tests` ditulis, belum dijalankan.
+- Koreksi user: cari judul lagu (atau mendekati) -> lagu itu di kartu paling atas seperti referensi (`searched_song`: 5 lagu teratas, judul sama > diawali > mengandung / judul+artis). Artis diutamakan. Lagu di kartu tidak diulang di daftar Songs. cargo check Windows lolos, belum dites.
+- Kartu teratas dibuat ulang seperti referensi user (`top_card` + `best_match`): label Artist/Song/Album, artis · album · durasi, tombol play putih. Cocok = sama > diawali > mengandung > salah ketik 1-2 huruf. `searched_artist`/`searched_song`/`top_tile` diganti. cargo check Windows lolos; fungsi pencocokan diuji terpisah; tampilan belum dites.
+
+## Sesi 27 Des: playlist di pencarian
+- [x] Sebelumnya hanya "featured playlists". Ditambah Filter::CommunityPlaylists (params EgeKAQQoAEAB..., belum dites ke YouTube), digabung tanpa duplikat; kartu atas berlabel Playlist. cargo check Windows lolos.
+
+## Sesi 27 Des: tab In Library diperluas
+- [x] search_library(): lagu disukai + download (tanpa duplikat, maks 100 saat ada query), playlist lokal + akun, album tersimpan + download, artis dari lagu disukai. Query kosong: daftar download seperti dulu. cargo check Windows lolos, belum dites.
+- [x] 27 Des: judul "Search" di atas kotak pencarian (search_head pakai page_title, sama seperti Settings). cargo check Windows lolos.
