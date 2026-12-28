@@ -1,3 +1,15 @@
+## Player opens after 15 seconds of rest
+
+- Settings has a new 15 seconds choice for opening the player when idle, and it is the default. This update sets it once, also if you had picked another time or Never; change it back and your choice stays.
+
+## Dynamic island over games
+
+- New switch in Settings > Dynamic island: Show over full-screen apps. Off by default.
+
+## Full screen player with the taskbar showing
+
+- In a maximized window, the player and Clock mode cover the taskbar too, also when it isn't auto-hidden. Closing the player brings the maximized window back.
+
 ## The top search card follows your outline
 
 - With Specular 26 or 27 the big result card wears the same rim; Default and No outline look as before.
@@ -6,13 +18,9 @@
 
 - On a results page the Search title and box scroll away; the result tabs stay at the top.
 
-## Full screen player with the taskbar showing
-
-- In a maximized window, the player and Clock mode now cover the taskbar too, also when it isn't auto-hidden. Closing the player brings the maximized window back.
-
 ## A tidier Search page before you type
 
-- Your last two searches are on the left, random play is on the right, and the result tabs appear once there is something to filter.
+- Random play is on the left, your last two searches are on the right, and the result tabs appear once there is something to filter.
 
 ## Search has its title again
 

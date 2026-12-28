@@ -1953,3 +1953,16 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - cargo check Windows lolos; BELUM dites di Windows.
 - [x] 27 Des: halaman hasil Search: judul + kotak ikut scroll, hanya chip tab yang tertahan (digambar ulang di atas hasil, `search-chips-stuck`). Halaman awal tetap diam. cargo check Windows lolos, tampilan BELUM dites.
 - [x] 27 Des: top_card pencarian pakai specular_rim bila outline umum Specular 26/27; Default/No outline tidak berubah. cargo check Windows lolos.
+- [x] 27 Des (koreksi user): halaman awal Search: roll + teks kembali di KIRI, riwayat ketikan di KANAN (lebar 300). cargo check Windows lolos.
+
+## Sesi 28 Des: auto-hide taskbar (menggantikan cover_taskbar)
+- [x] cover_taskbar/Cover/taskbar_showing DIHAPUS atas permintaan user.
+- [x] src/taskbar.rs: SHAppBarMessage auto-hide selama jendela utama terbuka; dikembalikan saat ditutup/minimize/tray/mini player; penanda `taskbar-before` untuk pemulihan setelah crash. Setting Window > Auto-hide the taskbar (default on). Taskbar yang sudah auto-hide tidak disentuh.
+- cargo check Windows lolos; BELUM dites di Windows.
+- [x] 28 Des: perbaikan riwayat ketikan Search yang tidak pernah tercatat (search_synced sudah diisi page_loaded); sekarang dicatat di page_loaded dan saat saran dipilih. cargo check lolos, belum dites.
+
+## Sesi 28 Des: auto-hide taskbar DIHAPUS total (permintaan user)
+- [x] src/taskbar.rs dan setting-nya dihapus; cover_taskbar (player/clock menutupi taskbar saat maximize) dikembalikan. Jangan tambahkan auto-hide lagi.
+- cargo check Windows lolos; belum dites di Windows.
+- [x] 28 Des: setting island "Show over full-screen apps" (island_fullscreen, default off): State.over_fullscreen mengabaikan BUSY; topmost diulang tiap 1 dtk saat full screen. cargo check Windows lolos, BELUM dites dengan game.
+- [x] 28 Des: "Open player when idle" tambah 15 detik, jadi default untuk install baru DAN sekali untuk yang update (key idle_open_15, menimpa pilihan lama termasuk Never). cargo check Windows lolos.
