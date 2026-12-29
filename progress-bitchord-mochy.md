@@ -1966,3 +1966,5 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - cargo check Windows lolos; belum dites di Windows.
 - [x] 28 Des: setting island "Show over full-screen apps" (island_fullscreen, default off): State.over_fullscreen mengabaikan BUSY; topmost diulang tiap 1 dtk saat full screen. cargo check Windows lolos, BELUM dites dengan game.
 - [x] 28 Des: "Open player when idle" tambah 15 detik, jadi default untuk install baru DAN sekali untuk yang update (key idle_open_15, menimpa pilihan lama termasuk Never). cargo check Windows lolos.
+- [x] 28 Des: tab sidebar tidak bisa dibuka dengan sentuhan: bar() membuka lewat latest_pos (None setelah jari diangkat), sekarang pakai `tapped` (interact_pointer_pos), sama seperti perbaikan Android. cargo check Windows lolos, belum dites di layar sentuh.
+- [x] 28 Des: halaman awal Search: 2 riwayat tepat di samping ujung teks roll (lebar kolom roll = lebar teks), bukan di tepi kanan. cargo check Windows lolos, belum dilihat.

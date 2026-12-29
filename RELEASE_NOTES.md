@@ -1,3 +1,7 @@
+## Sidebar tabs work by touch
+
+- On a touchscreen, tapping Home, Search, Library or Settings in the sidebar now opens it.
+
 ## Player opens after 15 seconds of rest
 
 - Settings has a new 15 seconds choice for opening the player when idle, and it is the default. This update sets it once, also if you had picked another time or Never; change it back and your choice stays.
