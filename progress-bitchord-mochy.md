@@ -1968,3 +1968,10 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] 28 Des: "Open player when idle" tambah 15 detik, jadi default untuk install baru DAN sekali untuk yang update (key idle_open_15, menimpa pilihan lama termasuk Never). cargo check Windows lolos.
 - [x] 28 Des: tab sidebar tidak bisa dibuka dengan sentuhan: bar() membuka lewat latest_pos (None setelah jari diangkat), sekarang pakai `tapped` (interact_pointer_pos), sama seperti perbaikan Android. cargo check Windows lolos, belum dites di layar sentuh.
 - [x] 28 Des: halaman awal Search: 2 riwayat tepat di samping ujung teks roll (lebar kolom roll = lebar teks), bukan di tepi kanan. cargo check Windows lolos, belum dilihat.
+- [x] 28 Des: Power saver (disable_blur) default OFF untuk install baru, dan dipaksa off sekali saat update (key blur_default_off). cargo check Windows lolos.
+- [x] 28 Des: tiga perbaikan Android dibawa ke PC: kembali dari grup Settings tanpa kilasan (settings-back), progres download di halaman Downloaded, installer update dihapus setelah berhasil (update-handed). cargo check Windows lolos, BELUM dites.
+
+## Sesi 29 Des: riwayat pencarian pindah ke daftar saran (seperti YouTube)
+- [x] PC saja: shell.rs suggestion_rows() = query_history yang diawali ketikan + saran YouTube; kotak kosong = riwayat saja (riwayat akun dipakai bila lokal kosong). Hapus baris lokal langsung. Simpan 5. Kolom riwayat di halaman awal Search dihapus; roll kembali sendiri. Android dibiarkan seperti semula.
+- cargo check Windows lolos, BELUM dites.
+- [x] 29 Des: garis putih seperti rambut di tombol specular (laptop TUF): specular_rim PC belum membuang titik ganda (perbaikan Android sesi A30); dedup ditambahkan. cargo check Windows lolos, belum dilihat di TUF.
