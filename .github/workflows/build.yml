@@ -83,24 +83,33 @@ jobs:
       # Start menu folder, optional desktop shortcut, a summary page and "Open Seven Music" at the end.
       # It installs for this user (no admin) so the app can still update itself in its own folder,
       # and it can be removed from Windows' Settings.
-      # Look: black "liquid glass" like the website (installer/wizard-*.png, needs Inno Setup 6.7+).
-      # If the images are missing or the compiler is older, it falls back to a plain dark or normal wizard.
+      # Look: black "liquid glass" like the website (installer/wizard-*.png). The "stellar" style it uses
+      # exists only in Inno Setup 7, so Inno Setup 7.1.1 is installed here straight from its GitHub release.
+      # If that fails or a look is refused, it falls back to a plain dark or normal wizard (see the log).
       - name: Build the installer
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          # The themed wizard needs a current compiler. The runner's own copy may be older, and
-          # ISCC.exe's file version can't be trusted to say (it can read 0.0.0.0), so: always
-          # bring Inno Setup up to date, then let each look below prove itself by building.
-          choco upgrade innosetup --no-progress -y
-          $iscc = @(
-            "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
-            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          # The themed wizard needs Inno Setup 7 ("stellar" style). The runner's own copy is Inno Setup 6 and
+          # Chocolatey's package lags behind, so install the official 7.1.1 into its own folder.
+          $iscc = $null
+          try {
+            $isdir = Join-Path $env:RUNNER_TEMP 'InnoSetup7'
+            $setup = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1-x64.exe'
+            Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $setup
+            Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=$isdir" -Wait
+            if (Test-Path (Join-Path $isdir 'ISCC.exe')) { $iscc = Join-Path $isdir 'ISCC.exe' }
+          } catch { Write-Warning "Inno Setup 7 could not be installed: $_" }
+          if (-not $iscc) {
+            Write-Warning "Using the Inno Setup 6 that is on the runner instead."
+            choco upgrade innosetup --no-progress -y
+            $iscc = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
           if (-not $iscc) { throw "Inno Setup is not installed" }
-          Write-Host "Compiler: $iscc"
-          Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup*', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup*' -ErrorAction SilentlyContinue |
-            ForEach-Object { Write-Host "Installed: $($_.DisplayName) $($_.DisplayVersion)" }
+          Write-Host "Compiler: $iscc  (file version $((Get-Item $iscc).VersionInfo.FileVersion))"
           $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { '0.0.0' }
           # Show the license page only when the repository has a LICENSE (or COPYING) file.
           $lic = Get-ChildItem -Path mine -File | Where-Object { $_.Name -match '^(LICENSE|COPYING)(\.(md|txt))?$' } | Select-Object -First 1
@@ -184,13 +193,18 @@ jobs:
           # Wizard looks, best first. Each one is tried in turn until the installer builds.
           $themes = @()
           if (Test-Path 'mine/installer/wizard-bg.png') {
-            $themes += (@(
-              'WizardStyle=modern stellar hidebevels',
+            $images = @(
               'WizardBackColor=black',
               'WizardBackImageFile=mine\installer\wizard-bg.png',
               'WizardImageFile=mine\installer\wizard-side.png',
               'WizardSmallImageFile=mine\installer\wizard-small.png'
-            ) -join "`n")
+            )
+            # Inno Setup 7: the "stellar" style (white text for dark images).
+            $themes += ((@('WizardStyle=modern stellar hidebevels') + $images) -join "`n")
+            # Inno Setup 6.7: same images on the dark style.
+            $themes += ((@('WizardStyle=modern dark hidebevels') + $images) -join "`n")
+          } else {
+            Write-Host "::warning::installer/wizard-bg.png was not found in the repository, so the web theme images are not used."
           }
           $themes += 'WizardStyle=modern dark'
           $themes += 'WizardStyle=modern'
