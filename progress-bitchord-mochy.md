@@ -1984,3 +1984,4 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] update.rs: copy ter-install (unins000.exe) update lewat setup.exe; copy dari zip tetap tukar exe.
 - cargo check Windows lolos; workflow, installer, dan update BELUM dijalankan.
 - [x] 29 Des (koreksi user): update TETAP cara lama selamanya (tukar exe dari Seven-windows.zip, juga untuk copy ter-install). Perubahan update.rs untuk setup dibatalkan. Zip WAJIB selalu ikut di rilis; setup.exe hanya untuk unduhan baru.
+- [x] 30 Des: menu dengan Specular 26/27 berkedip kotak garis kosong saat dibuka; disalin perbaikan Android A62 (show_rim: rim dan bloom mulai frame kedua). cargo check Windows lolos, belum dilihat.

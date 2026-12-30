@@ -29186,7 +29186,7 @@ index 821455d..06177c3 100644
                  app.toast(format!("Finished copying {name} from Spotify"));
              }
 diff --git a/src/ui/widgets.rs b/src/ui/widgets.rs
-index f44bea1..2fe2318 100644
+index f44bea1..de50368 100644
 --- a/src/ui/widgets.rs
 +++ b/src/ui/widgets.rs
 @@ -88,6 +88,43 @@ pub fn text_at(ui: &Ui, pos: Pos2, text: &str, font: egui::FontId, color: Color3
@@ -29822,7 +29822,7 @@ index f44bea1..2fe2318 100644
      }
      let color = if response.hovered() { theme::text() } else { theme::text_dim() };
      draw(ui, pos2(rect.right() - 19.0, rect.center().y), color);
-@@ -857,14 +1277,35 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
+@@ -857,14 +1277,46 @@ pub fn menu_popup(popup: egui::Popup<'_>, width: f32, add: impl FnOnce(&mut Ui))
          (false, false) => (egui::RectAlign::TOP_START, above),
          (false, true) => (egui::RectAlign::TOP_END, above),
      };
@@ -29848,10 +29848,21 @@ index f44bea1..2fe2318 100644
 +        let ctx = self.ctx().clone();
 +        let shown = self.show(content);
 +        if let Some(menu) = &shown {
-+            // The menu frame's own corner radius: `theme::visuals` sets it from the preset's panel radius.
-+            let radius = crate::preset::active().app.panel_radius.clamp(0.0, 32.0).floor();
-+            super::shell::specular_rim(&ctx.layer_painter(menu.response.layer_id), menu.response.rect, radius, super::shell::outline(), 1.0);
-+            bloom(&ctx, menu.response.layer_id, menu.response.rect.center_top());
++            // A menu's first frame only measures it: its content is not drawn and its box has
++            // not found its place, but a rim painted then would show as an empty outline for
++            // one frame. So the rim (and the bloom) start with the second frame.
++            let seen = egui::Id::new(("rim-seen", menu.response.layer_id));
++            let frame = ctx.cumulative_frame_nr();
++            let before = ctx.data(|d| d.get_temp::<u64>(seen));
++            ctx.data_mut(|d| d.insert_temp(seen, frame));
++            if before.is_some_and(|f| frame.saturating_sub(f) <= 1) {
++                // The menu frame's own corner radius: `theme::visuals` sets it from the preset's panel radius.
++                let radius = crate::preset::active().app.panel_radius.clamp(0.0, 32.0).floor();
++                super::shell::specular_rim(&ctx.layer_painter(menu.response.layer_id), menu.response.rect, radius, super::shell::outline(), 1.0);
++                bloom(&ctx, menu.response.layer_id, menu.response.rect.center_top());
++            } else {
++                ctx.request_repaint();
++            }
 +        }
 +        shown
 +    }
@@ -29860,7 +29871,7 @@ index f44bea1..2fe2318 100644
  pub fn song_menu(ui: &mut Ui, t: &Track, liked: bool, remove: Option<&(String, Option<String>)>, queue_move: Option<(usize, bool, bool)>, acts: &mut Vec<Action>) {
      ui.set_width(MENU_W);
      ui.add_space(3.0);
-@@ -923,11 +1364,20 @@ pub fn song_actions(ui: &mut Ui, t: &Track, liked: bool, remove: Option<&(String
+@@ -923,11 +1375,20 @@ pub fn song_actions(ui: &mut Ui, t: &Track, liked: bool, remove: Option<&(String
          let items = set_id.iter().map(|set| (t.id.clone(), set.clone())).collect();
          acts.push(Action::RemoveFromPlaylist { playlist: playlist.clone(), items });
      }
@@ -29881,7 +29892,7 @@ index f44bea1..2fe2318 100644
          }
          None => {
              if menu_action_download(ui, "Download") {
-@@ -1201,7 +1651,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
+@@ -1201,7 +1662,7 @@ pub fn track_row(ui: &mut Ui, t: &Track, o: &RowOpts, acts: &mut Vec<Action>) ->
          (sub, _) => sub,
      };
      let title_y = if sub.is_some() { cy - 18.0 } else { cy - 9.0 };

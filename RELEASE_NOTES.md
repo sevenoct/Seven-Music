@@ -1,3 +1,11 @@
+## SORRY, ANOTHER UPDATE
+
+Sorry that Seven updates so often. The app still has plenty of rough edges, so we're still fixing bugs and making it better. Thank you for your patience, and please keep telling us what's wrong or what you'd like to see.
+
+## Menus open cleanly with Specular outlines
+
+- With Specular 26 or 27, an empty outlined box no longer flashes as a menu opens.
+
 ## Seven Music has a setup file
 
 - Download seven-music-setup.exe, run it, and Seven is in your Start menu, with a desktop shortcut if you like. Updates arrive inside the app as before.
