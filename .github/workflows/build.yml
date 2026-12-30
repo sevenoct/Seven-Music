@@ -73,13 +73,62 @@ jobs:
           }
           if ($dll) { Copy-Item $dll.FullName dist/WebView2Loader.dll } else { Write-Warning "WebView2Loader.dll not found" }
 
+      # Every upload: the zip to try out.
       - uses: actions/upload-artifact@v4
         with:
           name: Seven-windows
           path: dist/*
 
+      # Releases only. One setup file: installs for this user (no admin), adds Seven to the Start menu,
+      # offers a desktop shortcut, and can be removed from Windows' Settings.
+      - name: Build the installer
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup is not installed" }
+          $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { '0.0.0' }
+          $iss = @'
+          [Setup]
+          AppId={{6F3B1C2A-9D4E-4B7A-A1C5-7E2F8D90B413}
+          AppName=Seven Music
+          AppVersion=@VERSION@
+          AppPublisher=Seven
+          DefaultDirName={localappdata}\Programs\Seven Music
+          DisableProgramGroupPage=yes
+          DisableDirPage=yes
+          PrivilegesRequired=lowest
+          ArchitecturesAllowed=x64compatible
+          ArchitecturesInstallIn64BitMode=x64compatible
+          OutputDir=.
+          OutputBaseFilename=seven-music-setup
+          SetupIconFile=src\assets\icon\icon.ico
+          UninstallDisplayIcon={app}\Seven.exe
+          Compression=lzma2
+          SolidCompression=yes
+          WizardStyle=modern
+          CloseApplications=yes
+
+          [Tasks]
+          Name: "desktopicon"; Description: "Add to desktop"
+
+          [Files]
+          Source: "dist\*"; DestDir: "{app}"; Flags: ignoreversion
+
+          [Icons]
+          Name: "{userprograms}\Seven Music"; Filename: "{app}\Seven.exe"
+          Name: "{userdesktop}\Seven Music"; Filename: "{app}\Seven.exe"; Tasks: desktopicon
+
+          [Run]
+          Filename: "{app}\Seven.exe"; Description: "Open Seven Music"; Flags: nowait postinstall skipifsilent
+          '@
+          Set-Content -Path seven.iss -Value $iss.Replace('@VERSION@', $version) -Encoding UTF8
+          & $iscc /Q seven.iss
+          if ($LASTEXITCODE -ne 0) { throw "the installer did not build" }
+
       # Push a tag that starts with v (for example v1.0.0) and the build is also published as a
-      # GitHub release: Seven.exe on its own, and a zip with WebView2Loader.dll beside it.
+      # GitHub release: seven-music-setup.exe and Seven-windows.zip, which the app updates from.
       - name: Zip for the release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -94,9 +143,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -f mine/RELEASE_NOTES.md ]; then notes=(--notes-file mine/RELEASE_NOTES.md); else notes=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" Seven-windows.zip dist/Seven.exe \
+          # seven-music-setup.exe is what people download. Seven-windows.zip must always be
+          # here too: every copy of the app, installed or not, updates itself from it.
+          gh release create "$GITHUB_REF_NAME" seven-music-setup.exe Seven-windows.zip \
             --repo "$GITHUB_REPOSITORY" --title "Seven $GITHUB_REF_NAME" "${notes[@]}" \
-            || gh release upload "$GITHUB_REF_NAME" Seven-windows.zip dist/Seven.exe \
+            || gh release upload "$GITHUB_REF_NAME" seven-music-setup.exe Seven-windows.zip \
             --repo "$GITHUB_REPOSITORY" --clobber
           # A release made by hand on the site first keeps the text typed there: the notes
           # file wins either way, so "What's new" is always what RELEASE_NOTES.md says.
