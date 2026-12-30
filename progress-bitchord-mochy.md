@@ -1975,3 +1975,12 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] PC saja: shell.rs suggestion_rows() = query_history yang diawali ketikan + saran YouTube; kotak kosong = riwayat saja (riwayat akun dipakai bila lokal kosong). Hapus baris lokal langsung. Simpan 5. Kolom riwayat di halaman awal Search dihapus; roll kembali sendiri. Android dibiarkan seperti semula.
 - cargo check Windows lolos, BELUM dites.
 - [x] 29 Des: garis putih seperti rambut di tombol specular (laptop TUF): specular_rim PC belum membuang titik ganda (perbaikan Android sesi A30); dedup ditambahkan. cargo check Windows lolos, belum dilihat di TUF.
+- [x] 29 Des: riwayat pencarian lokal jadi setting (Window > Search history, search_history, default off termasuk yang update). Off = tidak ditampilkan dan tidak dicatat; riwayat akun YouTube di kotak kosong tetap seperti bawaan. cargo check Windows lolos.
+- [x] 29 Des (lanjutan): garis masih ada di tombol album/playlist. Penyebab: PC belum punya disc_of/round_fill (klaim "sudah ada separuh" sebelumnya keliru). Sekarang glass_plate, glass_shape, pill_mark sama seperti Android. cargo check Windows lolos, belum dilihat di TUF.
+- [x] 29 Des: setting Power saver diganti nama jadi "Animated player background" (sakelar dibalik: on = animasi hidup, default on; data tetap `disable_blur`). cargo check Windows lolos.
+
+## Sesi 29 Des: installer seven-music-setup.exe
+- [x] build.yml: Inno Setup (per-user, Start menu otomatis, opsi "Add to desktop"), artifact setup.exe tanpa zip; rilis = setup.exe + Seven-windows.zip (zip HANYA agar pengguna lama bisa update). Seven.exe lepas tidak dirilis lagi.
+- [x] update.rs: copy ter-install (unins000.exe) update lewat setup.exe; copy dari zip tetap tukar exe.
+- cargo check Windows lolos; workflow, installer, dan update BELUM dijalankan.
+- [x] 29 Des (koreksi user): update TETAP cara lama selamanya (tukar exe dari Seven-windows.zip, juga untuk copy ter-install). Perubahan update.rs untuk setup dibatalkan. Zip WAJIB selalu ikut di rilis; setup.exe hanya untuk unduhan baru.

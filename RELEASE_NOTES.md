@@ -1,20 +1,24 @@
+## Seven Music has a setup file
+
+- Download seven-music-setup.exe, run it, and Seven is in your Start menu, with a desktop shortcut if you like. Updates arrive inside the app as before.
+
+## Animated player background
+
+- The Power saver switch is now Settings > Appearance > Animated player background. It is on by default, and this update turns it on once. Turn it off if it feels heavy on your device.
+
+## Search history is your choice
+
+- A new switch in Settings > Window keeps your last five searches and shows them when you click the search box. It is off by default. The result tabs on a search appear once there is something to filter.
+
 ## No more hair-thin lines on glass buttons
 
-- With Specular 26 or 27, some PCs showed a thin white line across round buttons. The rim no longer doubles its points.
-
-## Search history under the box
-
-- Click the search box to see your last five searches. As you type, the ones that start the same way stay above YouTube's suggestions. The result tabs appear once there is something to filter.
+- With Specular 26 or 27, some PCs showed a thin white line across round buttons. Neither the rim nor the button's fill doubles its points any more.
 
 ## Downloads show their progress
 
 - Songs being downloaded appear on the Downloaded page with a bar and a percentage.
 - Going back from a Settings group no longer flashes the top of the list.
 - The downloaded update file is removed once the update is in.
-
-## Background blur is on again by default
-
-- Power saver / Disable background blur is now off by default, and this update switches it off once. Turn it back on in Settings > Appearance if your laptop runs warm.
 
 ## Sidebar tabs work by touch
 
