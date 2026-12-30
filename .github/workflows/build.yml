@@ -79,8 +79,12 @@ jobs:
           name: Seven-windows
           path: dist/*
 
-      # Releases only. One setup file: installs for this user (no admin), adds Seven to the Start menu,
-      # offers a desktop shortcut, and can be removed from Windows' Settings.
+      # Releases only. One setup file with the usual wizard: welcome, license, install folder,
+      # Start menu folder, optional desktop shortcut, a summary page and "Open Seven Music" at the end.
+      # It installs for this user (no admin) so the app can still update itself in its own folder,
+      # and it can be removed from Windows' Settings.
+      # Look: black "liquid glass" like the website (installer/wizard-*.png, needs Inno Setup 6.7+).
+      # If the images are missing or the compiler is older, it falls back to a plain dark or normal wizard.
       - name: Build the installer
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -88,16 +92,34 @@ jobs:
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
           if (-not (Test-Path $iscc)) { throw "Inno Setup is not installed" }
+          # The themed wizard needs Inno Setup 6.7 or newer; upgrade the compiler when the runner has an older one.
+          function Get-IsccVersion { $v = (Get-Item $iscc).VersionInfo.ProductVersion; if ($v -match '(\d+)\.(\d+)(\.(\d+))?') { [version]"$($Matches[1]).$($Matches[2]).$(if ($Matches[4]) { $Matches[4] } else { 0 })" } else { [version]'0.0.0' } }
+          if ((Get-IsccVersion) -lt [version]'6.7.0') { choco upgrade innosetup --no-progress -y }
+          $isver = Get-IsccVersion
+          Write-Host "Inno Setup $isver"
           $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { '0.0.0' }
+          # Show the license page only when the repository has a LICENSE (or COPYING) file.
+          $lic = Get-ChildItem -Path mine -File | Where-Object { $_.Name -match '^(LICENSE|COPYING)(\.(md|txt))?$' } | Select-Object -First 1
+          $licenseLine = if ($lic) { "LicenseFile=mine\$($lic.Name)" } else { '' }
           $iss = @'
           [Setup]
           AppId={{6F3B1C2A-9D4E-4B7A-A1C5-7E2F8D90B413}
           AppName=Seven Music
-          AppVersion=@VERSION@
+          ; No AppVersion on purpose: the app updates itself from the ZIP, so a version written into
+          ; Windows' "Installed apps" by the installer would go stale after the first in-app update.
+          AppVerName=Seven Music
           AppPublisher=Seven
+          AppPublisherURL=https://music.sevenboy.my.id/
+          AppSupportURL=https://github.com/sevenoct/Seven-Music/issues
+          AppUpdatesURL=https://github.com/sevenoct/Seven-Music/releases
           DefaultDirName={localappdata}\Programs\Seven Music
-          DisableProgramGroupPage=yes
-          DisableDirPage=yes
+          DefaultGroupName=Seven Music
+          AllowNoIcons=yes
+          DisableWelcomePage=no
+          DisableDirPage=no
+          DisableProgramGroupPage=no
+          DisableReadyPage=no
+          @LICENSE@
           PrivilegesRequired=lowest
           ArchitecturesAllowed=x64compatible
           ArchitecturesInstallIn64BitMode=x64compatible
@@ -105,27 +127,48 @@ jobs:
           OutputBaseFilename=seven-music-setup
           SetupIconFile=src\assets\icon\icon.ico
           UninstallDisplayIcon={app}\Seven.exe
+          UninstallDisplayName=Seven Music
           Compression=lzma2
           SolidCompression=yes
-          WizardStyle=modern
           CloseApplications=yes
+          @THEME@
 
           [Tasks]
-          Name: "desktopicon"; Description: "Add to desktop"
+          Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"
 
           [Files]
           Source: "dist\*"; DestDir: "{app}"; Flags: ignoreversion
 
           [Icons]
-          Name: "{userprograms}\Seven Music"; Filename: "{app}\Seven.exe"
+          Name: "{group}\Seven Music"; Filename: "{app}\Seven.exe"
+          Name: "{group}\Uninstall Seven Music"; Filename: "{uninstallexe}"
           Name: "{userdesktop}\Seven Music"; Filename: "{app}\Seven.exe"; Tasks: desktopicon
 
           [Run]
           Filename: "{app}\Seven.exe"; Description: "Open Seven Music"; Flags: nowait postinstall skipifsilent
           '@
-          Set-Content -Path seven.iss -Value $iss.Replace('@VERSION@', $version) -Encoding UTF8
-          & $iscc /Q seven.iss
-          if ($LASTEXITCODE -ne 0) { throw "the installer did not build" }
+          # Wizard looks, best first. Each one is tried in turn until the installer builds.
+          $themes = @()
+          if ((Test-Path 'mine/installer/wizard-bg.png') -and $isver -ge [version]'6.7.0') {
+            $themes += (@(
+              'WizardStyle=modern stellar hidebevels',
+              'WizardBackColor=black',
+              'WizardBackImageFile=mine\installer\wizard-bg.png',
+              'WizardImageFile=mine\installer\wizard-side.png',
+              'WizardSmallImageFile=mine\installer\wizard-small.png'
+            ) -join "`n")
+          }
+          if ($isver -ge [version]'6.6.0') { $themes += 'WizardStyle=modern dark' }
+          $themes += 'WizardStyle=modern'
+          $built = $false
+          foreach ($theme in $themes) {
+            $text = $iss.Replace('@VERSION@', $version).Replace('@LICENSE@', $licenseLine).Replace('@THEME@', $theme)
+            Set-Content -Path seven.iss -Value $text -Encoding UTF8
+            & $iscc /Q seven.iss
+            if ($LASTEXITCODE -eq 0) { $built = $true; Write-Host "Installer built with: $($theme.Split("`n")[0])"; break }
+            Write-Warning "The installer did not build with this look, trying the next one."
+          }
+          if (-not $built) { throw "the installer did not build" }
 
       # Push a tag that starts with v (for example v1.0.0) and the build is also published as a
       # GitHub release: seven-music-setup.exe and Seven-windows.zip, which the app updates from.
