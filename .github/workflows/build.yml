@@ -160,6 +160,10 @@ jobs:
           [Run]
           Filename: "{app}\Seven.exe"; Description: "Open Seven Music"; Flags: nowait postinstall skipifsilent
 
+          [Messages]
+          WelcomeLabel1=Welcome to [name]
+          FinishedHeadingLabel=Completing [name] setup
+
           [Code]
           // The install folder stays locked until "Change the install folder" is ticked.
           var
@@ -173,6 +177,8 @@ jobs:
             if not ChangeDir.Checked then
               WizardForm.DirEdit.Text := FirstDir;
           end;
+
+          @BARPROCS@
 
           procedure InitializeWizard;
           begin
@@ -188,7 +194,37 @@ jobs:
             ChangeDir.Checked := False;
             ChangeDir.OnClick := @ChangeDirClick;
             ChangeDirClick(ChangeDir);
+            @BARINIT@
           end;
+          '@
+          $barProcs = @'
+          var
+            BarTrack, BarFill: TBitmapImage;
+
+          function MakeBar(Color: Integer): TBitmapImage;
+          begin
+            Result := TBitmapImage.Create(WizardForm);
+            Result.Parent := WizardForm.InstallingPage;
+            Result.Stretch := True;
+            Result.Bitmap.Width := 1;
+            Result.Bitmap.Height := 1;
+            Result.Bitmap.Canvas.Brush.Color := Color;
+            Result.Bitmap.Canvas.FillRect(Rect(0, 0, 1, 1));
+          end;
+
+          procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+          begin
+            if (BarFill <> nil) and (MaxProgress > 0) then
+              BarFill.Width := MulDiv(BarTrack.Width, CurProgress, MaxProgress);
+          end;
+          '@
+          $barInit = @'
+          // Black track with a white fill instead of the style's progress bar.
+            BarTrack := MakeBar($2A2A2A);
+            BarTrack.SetBounds(WizardForm.ProgressGauge.Left, WizardForm.ProgressGauge.Top + (WizardForm.ProgressGauge.Height - ScaleY(8)) div 2, WizardForm.ProgressGauge.Width, ScaleY(8));
+            BarFill := MakeBar($FFFFFF);
+            BarFill.SetBounds(BarTrack.Left, BarTrack.Top, 0, BarTrack.Height);
+            WizardForm.ProgressGauge.Visible := False;
           '@
           # Wizard looks, best first. Each one is tried in turn until the installer builds.
           $themes = @()
@@ -199,7 +235,9 @@ jobs:
               'WizardImageFile=mine\installer\wizard-side.png',
               'WizardSmallImageFile=mine\installer\wizard-small.png'
             )
-            # Inno Setup 7: the "stellar" style (white text for dark images).
+            # Inno Setup 7: the "stellar" style (white text for dark images). includetitlebar makes the
+            # window's title bar and border follow the style (black) instead of the white Windows one.
+            $themes += ((@('WizardStyle=modern stellar hidebevels includetitlebar') + $images) -join "`n")
             $themes += ((@('WizardStyle=modern stellar hidebevels') + $images) -join "`n")
             # Inno Setup 6.7: same images on the dark style.
             $themes += ((@('WizardStyle=modern dark hidebevels') + $images) -join "`n")
@@ -208,15 +246,21 @@ jobs:
           }
           $themes += 'WizardStyle=modern dark'
           $themes += 'WizardStyle=modern'
+          $attempts = @(@{ look = $themes[0]; bar = $true })
+          foreach ($t in $themes) { $attempts += @{ look = $t; bar = $false } }
           $built = $false
-          foreach ($theme in $themes) {
-            $text = $iss.Replace('@VERSION@', $version).Replace('@LICENSE@', $licenseLine).Replace('@THEME@', $theme)
+          foreach ($attempt in $attempts) {
+            $theme = $attempt.look
+            $procs = if ($attempt.bar) { $barProcs.TrimEnd() } else { '' }
+            $init = if ($attempt.bar) { $barInit.Trim() } else { '' }
+            $text = $iss.Replace('@VERSION@', $version).Replace('@LICENSE@', $licenseLine).Replace('@THEME@', $theme).Replace('@BARPROCS@', $procs).Replace('@BARINIT@', $init)
             Set-Content -Path seven.iss -Value $text -Encoding UTF8
             # /Qp keeps warnings and errors in the log, so a refused look says why.
             & $iscc /Qp seven.iss
             if ($LASTEXITCODE -eq 0) {
               $built = $true; $look = $theme.Split("`n")[0]
-              Write-Host "Installer built with: $look"
+              Write-Host "Installer built with: $look (custom progress bar: $($attempt.bar))"
+              if (-not $attempt.bar) { Write-Host "::warning::The installer was built without the custom progress bar (the compiler refused it, see the log above)." }
               if ($look -eq 'WizardStyle=modern') { Write-Host "::warning::The installer was built with the plain white wizard." }
               elseif ($look -eq 'WizardStyle=modern dark') { Write-Host "::warning::The installer was built dark, without the web theme images." }
               break
