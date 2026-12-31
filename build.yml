@@ -1,0 +1,343 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+# A release needs to be allowed to write to the repository.
+permissions:
+  contents: write
+
+env:
+  PATCH: seven.patch
+  # The BitChord source this app is built from (commit 7ed3e48), kept in this repo as one zip
+  # so the build no longer depends on another repository staying online.
+  BASE: base-src.zip
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Disable CRLF conversion
+        run: git config --global core.autocrlf false
+
+      - name: Checkout this repository
+        uses: actions/checkout@v5
+        with:
+          path: mine
+
+      - name: Unpack the base source
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path src | Out-Null
+          Expand-Archive -Path "mine/$env:BASE" -DestinationPath src -Force
+
+      - name: Apply patch
+        shell: bash
+        run: |
+          cd src
+          git init -q
+          git apply --whitespace=nowarn "../mine/$PATCH"
+
+      # The updater reads releases from the repository this runs in (the source says
+      # OWNER/REPO), and a tag such as v2.2.1 becomes the version the app reports, so the
+      # next tag is always newer than the copy it replaces.
+      - name: Point the updater here and take the version from the tag
+        shell: bash
+        run: |
+          cd src
+          sed -i "s#OWNER/REPO#${GITHUB_REPOSITORY}#g" src/update.rs
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF_NAME#v}"
+            sed -i "0,/^version = \"[^\"]*\"/s//version = \"$v\"/" Cargo.toml
+            sed -i '/^name = "bitchord"$/{n;s/^version = .*/version = "'"$v"'"/}' Cargo.lock
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+
+      - name: Build
+        working-directory: src
+        run: cargo build --release --locked
+
+      - name: Collect
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item src/target/release/bitchord.exe dist/Seven.exe
+          $dll = Get-ChildItem -Path src/target/release -Recurse -Filter WebView2Loader.dll -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match 'x64' } | Select-Object -First 1
+          if (-not $dll) {
+            $dll = Get-ChildItem -Path src/target/release -Recurse -Filter WebView2Loader.dll -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if ($dll) { Copy-Item $dll.FullName dist/WebView2Loader.dll } else { Write-Warning "WebView2Loader.dll not found" }
+
+      # Every upload: the zip to try out.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Seven-windows
+          path: dist/*
+
+      # Every run builds the installer (pushes and manual runs keep it as an artifact, tags publish it).
+      # One setup file with the usual wizard: welcome, license, install folder,
+      # Start menu folder, optional desktop shortcut, a summary page and "Open Seven Music" at the end.
+      # It installs for this user (no admin) so the app can still update itself in its own folder,
+      # and it can be removed from Windows' Settings.
+      # Look: black "liquid glass" like the website (installer/wizard-*.png). The "stellar" style it uses
+      # exists only in Inno Setup 7, so Inno Setup 7.1.1 is installed here straight from its GitHub release.
+      # If that fails or a look is refused, it falls back to a plain dark or normal wizard (see the log).
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          # The themed wizard needs Inno Setup 7 ("stellar" style). The runner's own copy is Inno Setup 6 and
+          # Chocolatey's package lags behind, so install the official 7.1.1 into its own folder.
+          $iscc = $null
+          try {
+            $isdir = Join-Path $env:RUNNER_TEMP 'InnoSetup7'
+            $setup = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1-x64.exe'
+            Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $setup
+            Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',"/DIR=$isdir" -Wait
+            if (Test-Path (Join-Path $isdir 'ISCC.exe')) { $iscc = Join-Path $isdir 'ISCC.exe' }
+          } catch { Write-Warning "Inno Setup 7 could not be installed: $_" }
+          if (-not $iscc) {
+            Write-Warning "Using the Inno Setup 6 that is on the runner instead."
+            choco upgrade innosetup --no-progress -y
+            $iscc = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) { throw "Inno Setup is not installed" }
+          Write-Host "Compiler: $iscc  (file version $((Get-Item $iscc).VersionInfo.FileVersion))"
+          $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { '0.0.0' }
+          # Show the license page only when the repository has a LICENSE (or COPYING) file.
+          $lic = Get-ChildItem -Path mine -File | Where-Object { $_.Name -match '^(LICENSE|COPYING)(\.(md|txt))?$' } | Select-Object -First 1
+          $licenseLine = if ($lic) { "LicenseFile=mine\$($lic.Name)" } else { '' }
+          $iss = @'
+          [Setup]
+          AppId={{6F3B1C2A-9D4E-4B7A-A1C5-7E2F8D90B413}
+          AppName=Seven Music
+          ; No AppVersion on purpose: the app updates itself from the ZIP, so a version written into
+          ; Windows' "Installed apps" by the installer would go stale after the first in-app update.
+          AppVerName=Seven Music
+          AppPublisher=Seven
+          AppPublisherURL=https://music.sevenboy.my.id/
+          AppSupportURL=https://github.com/sevenoct/Seven-Music/issues
+          AppUpdatesURL=https://github.com/sevenoct/Seven-Music/releases
+          DefaultDirName={localappdata}\Programs\Seven Music
+          DefaultGroupName=Seven Music
+          AllowNoIcons=yes
+          DisableWelcomePage=no
+          DisableDirPage=no
+          DisableProgramGroupPage=no
+          DisableReadyPage=no
+          @LICENSE@
+          PrivilegesRequired=lowest
+          ArchitecturesAllowed=x64compatible
+          ArchitecturesInstallIn64BitMode=x64compatible
+          OutputDir=.
+          OutputBaseFilename=seven-music-setup
+          SetupIconFile=src\assets\icon\icon.ico
+          UninstallDisplayIcon={app}\Seven.exe
+          UninstallDisplayName=Seven Music
+          Compression=lzma2
+          SolidCompression=yes
+          CloseApplications=yes
+          @THEME@
+
+          [Tasks]
+          Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"
+
+          [Files]
+          Source: "dist\*"; DestDir: "{app}"; Flags: ignoreversion
+
+          [Icons]
+          Name: "{group}\Seven Music"; Filename: "{app}\Seven.exe"
+          Name: "{group}\Uninstall Seven Music"; Filename: "{uninstallexe}"
+          Name: "{userdesktop}\Seven Music"; Filename: "{app}\Seven.exe"; Tasks: desktopicon
+
+          [Run]
+          Filename: "{app}\Seven.exe"; Description: "Open Seven Music"; Flags: nowait postinstall skipifsilent
+
+          [Messages]
+          WelcomeLabel1=Welcome to [name]
+          FinishedHeadingLabel=Completing [name] setup
+
+          [Code]
+          // The install folder stays locked until "Change the install folder" is ticked.
+          var
+            ChangeDir: TNewCheckBox;
+            FirstDir: String;
+
+          procedure ChangeDirClick(Sender: TObject);
+          begin
+            WizardForm.DirEdit.Enabled := ChangeDir.Checked;
+            WizardForm.DirBrowseButton.Enabled := ChangeDir.Checked;
+            if not ChangeDir.Checked then
+              WizardForm.DirEdit.Text := FirstDir;
+          end;
+
+          @BARPROCS@
+
+          procedure InitializeWizard;
+          begin
+            // The default folder, or where Seven is already installed.
+            FirstDir := WizardForm.DirEdit.Text;
+            ChangeDir := TNewCheckBox.Create(WizardForm);
+            ChangeDir.Parent := WizardForm.SelectDirPage;
+            ChangeDir.Left := WizardForm.DirEdit.Left;
+            ChangeDir.Top := WizardForm.DirEdit.Top + WizardForm.DirEdit.Height + ScaleY(12);
+            ChangeDir.Width := WizardForm.SelectDirPage.Width - ChangeDir.Left;
+            ChangeDir.Height := ScaleY(20);
+            ChangeDir.Caption := 'Change the install folder';
+            ChangeDir.Checked := False;
+            ChangeDir.OnClick := @ChangeDirClick;
+            ChangeDirClick(ChangeDir);
+            @BARINIT@
+          end;
+          '@
+          $barProcs = @'
+          var
+            BarTrack, BarFill: TBitmapImage;
+
+          function MakeBar(Color: Integer): TBitmapImage;
+          begin
+            Result := TBitmapImage.Create(WizardForm);
+            Result.Parent := WizardForm.InstallingPage;
+            Result.Stretch := True;
+            Result.Bitmap.Width := 1;
+            Result.Bitmap.Height := 1;
+            Result.Bitmap.Canvas.Brush.Color := Color;
+            Result.Bitmap.Canvas.FillRect(Rect(0, 0, 1, 1));
+          end;
+
+          procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+          begin
+            if (BarFill <> nil) and (MaxProgress > 0) then
+              BarFill.Width := MulDiv(BarTrack.Width, CurProgress, MaxProgress);
+          end;
+          '@
+          $barInit = @'
+          // Black track with a white fill instead of the style's progress bar.
+            BarTrack := MakeBar($2A2A2A);
+            BarTrack.SetBounds(WizardForm.ProgressGauge.Left, WizardForm.ProgressGauge.Top + (WizardForm.ProgressGauge.Height - ScaleY(8)) div 2, WizardForm.ProgressGauge.Width, ScaleY(8));
+            BarFill := MakeBar($FFFFFF);
+            BarFill.SetBounds(BarTrack.Left, BarTrack.Top, 0, BarTrack.Height);
+            WizardForm.ProgressGauge.Visible := False;
+          '@
+          # Wizard looks, best first. Each one is tried in turn until the installer builds.
+          $themes = @()
+          if (Test-Path 'mine/installer/wizard-bg.png') {
+            $images = @(
+              'WizardBackColor=black',
+              'WizardBackImageFile=mine\installer\wizard-bg.png',
+              'WizardImageFile=mine\installer\wizard-side.png',
+              'WizardSmallImageFile=mine\installer\wizard-small.png'
+            )
+            # Inno Setup 7: the "stellar" style (white text for dark images). includetitlebar makes the
+            # window's title bar and border follow the style (black) instead of the white Windows one.
+            $themes += ((@('WizardStyle=modern stellar hidebevels includetitlebar') + $images) -join "`n")
+            $themes += ((@('WizardStyle=modern stellar hidebevels') + $images) -join "`n")
+            # Inno Setup 6.7: same images on the dark style.
+            $themes += ((@('WizardStyle=modern dark hidebevels') + $images) -join "`n")
+          } else {
+            Write-Host "::warning::installer/wizard-bg.png was not found in the repository, so the web theme images are not used."
+          }
+          $themes += 'WizardStyle=modern dark'
+          $themes += 'WizardStyle=modern'
+          $attempts = @(@{ look = $themes[0]; bar = $true })
+          foreach ($t in $themes) { $attempts += @{ look = $t; bar = $false } }
+          $built = $false
+          foreach ($attempt in $attempts) {
+            $theme = $attempt.look
+            $procs = if ($attempt.bar) { $barProcs.TrimEnd() } else { '' }
+            $init = if ($attempt.bar) { $barInit.Trim() } else { '' }
+            $text = $iss.Replace('@VERSION@', $version).Replace('@LICENSE@', $licenseLine).Replace('@THEME@', $theme).Replace('@BARPROCS@', $procs).Replace('@BARINIT@', $init)
+            Set-Content -Path seven.iss -Value $text -Encoding UTF8
+            # /Qp keeps warnings and errors in the log, so a refused look says why.
+            & $iscc /Qp seven.iss
+            if ($LASTEXITCODE -eq 0) {
+              $built = $true; $barOK = $attempt.bar; $look = $theme.Split("`n")[0]
+              Write-Host "Installer built with: $look (custom progress bar: $($attempt.bar))"
+              if (-not $attempt.bar) { Write-Host "::warning::The installer was built without the custom progress bar (the compiler refused it, see the log above)." }
+              if ($look -eq 'WizardStyle=modern') { Write-Host "::warning::The installer was built with the plain white wizard." }
+              elseif ($look -eq 'WizardStyle=modern dark') { Write-Host "::warning::The installer was built dark, without the web theme images." }
+              break
+            }
+            Write-Warning "The installer did not build with this look, trying the next one."
+          }
+          if (-not $built) { throw "the installer did not build" }
+
+          # Only when the workflow is started by hand ("Run workflow"): other looks to compare.
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+          # Other looks built from the same code, only to compare. They are NOT part of the release: download
+          # the "Installer-looks" artifact of this run, install each one and tell which one you like best.
+          New-Item -ItemType Directory -Path previews -Force | Out-Null
+          if (-not $images) { $images = @() }
+          $looks = [ordered]@{
+            'slate-dark'      = 'modern slate dark hidebevels includetitlebar'
+            'dark'            = 'modern dark hidebevels includetitlebar'
+            'dark-windows-titlebar' = 'modern dark hidebevels'
+          }
+          foreach ($name in $looks.Keys) {
+            $theme = ((@("WizardStyle=$($looks[$name])") + $images) -join "`n")
+            $procs = if ($barOK) { $barProcs.TrimEnd() } else { '' }
+            $init = if ($barOK) { $barInit.Trim() } else { '' }
+            $text = $iss.Replace('@VERSION@', $version).Replace('@LICENSE@', $licenseLine).Replace('@THEME@', $theme).Replace('@BARPROCS@', $procs).Replace('@BARINIT@', $init)
+            Set-Content -Path seven-look.iss -Value $text -Encoding UTF8
+            & $iscc /Qp /Opreviews "/Fseven-music-setup-$name" seven-look.iss
+            if ($LASTEXITCODE -ne 0) { Write-Warning "The '$name' look did not build." }
+          }
+          }
+          # A look that failed only for comparing must never fail the release.
+          $global:LASTEXITCODE = 0
+
+      # Without a tag there is no release, so the installer is kept here to try out (7 days).
+      - name: Upload the installer to try out
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Seven-installer
+          path: seven-music-setup.exe
+          retention-days: 7
+
+      # Only to compare looks (start the workflow by hand); never attached to the release.
+      - name: Upload installer looks to compare
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Installer-looks
+          path: previews/*
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Push a tag that starts with v (for example v1.0.0) and the build is also published as a
+      # GitHub release: seven-music-setup.exe and Seven-windows.zip, which the app updates from.
+      - name: Zip for the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: Compress-Archive -Path dist/* -DestinationPath Seven-windows.zip -Force
+
+      # The release's notes are what the app shows as "What's new": RELEASE_NOTES.md from the
+      # repository when there is one, GitHub's own list of commits when there isn't.
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f mine/RELEASE_NOTES.md ]; then notes=(--notes-file mine/RELEASE_NOTES.md); else notes=(--generate-notes); fi
+          # seven-music-setup.exe is what people download. Seven-windows.zip must always be
+          # here too: every copy of the app, installed or not, updates itself from it.
+          gh release create "$GITHUB_REF_NAME" seven-music-setup.exe Seven-windows.zip \
+            --repo "$GITHUB_REPOSITORY" --title "Seven $GITHUB_REF_NAME" "${notes[@]}" \
+            || gh release upload "$GITHUB_REF_NAME" seven-music-setup.exe Seven-windows.zip \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          # A release made by hand on the site first keeps the text typed there: the notes
+          # file wins either way, so "What's new" is always what RELEASE_NOTES.md says.
+          if [ -f mine/RELEASE_NOTES.md ]; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file mine/RELEASE_NOTES.md
+          fi
