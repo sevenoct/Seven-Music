@@ -1,6 +1,8 @@
 name: build
 
-on: push
+on:
+  push:
+  workflow_dispatch:
 
 # A release needs to be allowed to write to the repository.
 permissions:
@@ -79,7 +81,8 @@ jobs:
           name: Seven-windows
           path: dist/*
 
-      # Releases only. One setup file with the usual wizard: welcome, license, install folder,
+      # Every run builds the installer (pushes and manual runs keep it as an artifact, tags publish it).
+      # One setup file with the usual wizard: welcome, license, install folder,
       # Start menu folder, optional desktop shortcut, a summary page and "Open Seven Music" at the end.
       # It installs for this user (no admin) so the app can still update itself in its own folder,
       # and it can be removed from Windows' Settings.
@@ -87,7 +90,6 @@ jobs:
       # exists only in Inno Setup 7, so Inno Setup 7.1.1 is installed here straight from its GitHub release.
       # If that fails or a look is refused, it falls back to a plain dark or normal wizard (see the log).
       - name: Build the installer
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
           # The themed wizard needs Inno Setup 7 ("stellar" style). The runner's own copy is Inno Setup 6 and
@@ -258,7 +260,7 @@ jobs:
             # /Qp keeps warnings and errors in the log, so a refused look says why.
             & $iscc /Qp seven.iss
             if ($LASTEXITCODE -eq 0) {
-              $built = $true; $look = $theme.Split("`n")[0]
+              $built = $true; $barOK = $attempt.bar; $look = $theme.Split("`n")[0]
               Write-Host "Installer built with: $look (custom progress bar: $($attempt.bar))"
               if (-not $attempt.bar) { Write-Host "::warning::The installer was built without the custom progress bar (the compiler refused it, see the log above)." }
               if ($look -eq 'WizardStyle=modern') { Write-Host "::warning::The installer was built with the plain white wizard." }
@@ -268,6 +270,49 @@ jobs:
             Write-Warning "The installer did not build with this look, trying the next one."
           }
           if (-not $built) { throw "the installer did not build" }
+
+          # On every run that is not a release (push or "Run workflow"): other looks to compare.
+          if ($env:GITHUB_REF -notlike 'refs/tags/v*') {
+          # Other looks built from the same code, only to compare. They are NOT part of the release: download
+          # the "Installer-looks" artifact of this run, install each one and tell which one you like best.
+          New-Item -ItemType Directory -Path previews -Force | Out-Null
+          if (-not $images) { $images = @() }
+          $looks = [ordered]@{
+            'slate-dark'      = 'modern slate dark hidebevels includetitlebar'
+            'dark'            = 'modern dark hidebevels includetitlebar'
+            'dark-windows-titlebar' = 'modern dark hidebevels'
+          }
+          foreach ($name in $looks.Keys) {
+            $theme = ((@("WizardStyle=$($looks[$name])") + $images) -join "`n")
+            $procs = if ($barOK) { $barProcs.TrimEnd() } else { '' }
+            $init = if ($barOK) { $barInit.Trim() } else { '' }
+            $text = $iss.Replace('@VERSION@', $version).Replace('@LICENSE@', $licenseLine).Replace('@THEME@', $theme).Replace('@BARPROCS@', $procs).Replace('@BARINIT@', $init)
+            Set-Content -Path seven-look.iss -Value $text -Encoding UTF8
+            & $iscc /Qp /Opreviews "/Fseven-music-setup-$name" seven-look.iss
+            if ($LASTEXITCODE -ne 0) { Write-Warning "The '$name' look did not build." }
+          }
+          }
+          # A look that failed only for comparing must never fail the release.
+          $global:LASTEXITCODE = 0
+
+      # Without a tag there is no release, so the installer is kept here to try out (7 days).
+      - name: Upload the installer to try out
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Seven-installer
+          path: seven-music-setup.exe
+          retention-days: 7
+
+      # Only to compare looks; never attached to the release.
+      - name: Upload installer looks to compare
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Installer-looks
+          path: previews/*
+          if-no-files-found: ignore
+          retention-days: 7
 
       # Push a tag that starts with v (for example v1.0.0) and the build is also published as a
       # GitHub release: seven-music-setup.exe and Seven-windows.zip, which the app updates from.
