@@ -1985,3 +1985,8 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - cargo check Windows lolos; workflow, installer, dan update BELUM dijalankan.
 - [x] 29 Des (koreksi user): update TETAP cara lama selamanya (tukar exe dari Seven-windows.zip, juga untuk copy ter-install). Perubahan update.rs untuk setup dibatalkan. Zip WAJIB selalu ikut di rilis; setup.exe hanya untuk unduhan baru.
 - [x] 30 Des: menu dengan Specular 26/27 berkedip kotak garis kosong saat dibuka; disalin perbaikan Android A62 (show_rim: rim dan bloom mulai frame kedua). cargo check Windows lolos, belum dilihat.
+
+## Sesi 31 Des: versi Linux, satu repo dan satu rilis dengan Windows
+- [x] build.yml: job `build-linux` (ubuntu-22.04) membuat seven-music-linux-amd64.deb; artifact tiap push, ikut rilis saat tag v*. seven.patch tidak berubah (lolos cargo check Linux).
+- [ ] BELUM dijalankan: Actions Linux, pemasangan, pemutaran (tes di WSL lalu Ubuntu asli).
+- [x] Update dalam aplikasi Linux (copy dari .deb, penanda install.txt): unduh .deb dari rilis, keluar, pkexec apt-get install, buka lagi; bila gagal membuka halaman rilis. seven.patch dan build.yml diperbarui. cargo check Linux lolos; script .deb diuji dengan program tiruan. BELUM dites nyata; Windows tidak dicek ulang (perubahan khusus Linux).

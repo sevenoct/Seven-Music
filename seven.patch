@@ -29902,7 +29902,7 @@ index f44bea1..de50368 100644
          // An artist page's row links the release under its title; every other row links
          // the artists the line names.
 diff --git a/src/update.rs b/src/update.rs
-index d8f9163..49de6f1 100644
+index d8f9163..4955257 100644
 --- a/src/update.rs
 +++ b/src/update.rs
 @@ -23,10 +23,12 @@
@@ -29987,7 +29987,7 @@ index d8f9163..49de6f1 100644
  }
  
  pub fn current_version() -> String {
-@@ -76,8 +127,19 @@ fn bundle_of(exe: &Path) -> Option<&Path> {
+@@ -76,11 +127,26 @@ fn bundle_of(exe: &Path) -> Option<&Path> {
      exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|x| x == "app"))
  }
  
@@ -30008,7 +30008,14 @@ index d8f9163..49de6f1 100644
      let portable = portable_dir().is_some();
      let arch = std::env::consts::ARCH;
      if cfg!(target_os = "linux") {
-@@ -113,9 +175,22 @@ pub fn portable_dir() -> Option<PathBuf> {
++        // Installed from our .deb (it puts `install.txt` beside the program).
++        if !portable && installed() {
++            return "seven-music-linux-amd64.deb".to_owned();
++        }
+         let kind = if portable { "portable-" } else { "" };
+         return format!("bitchord-{kind}{version}-linux-{arch}.tar.gz");
+     }
+@@ -113,9 +179,22 @@ pub fn portable_dir() -> Option<PathBuf> {
      dir.join("portable.txt").exists().then_some(dir)
  }
  
@@ -30032,7 +30039,7 @@ index d8f9163..49de6f1 100644
          && let Ok(exe) = std::env::current_exe()
      {
          let _ = std::fs::remove_file(exe.with_extension("exe.old"));
-@@ -137,7 +212,75 @@ pub fn newer(a: &str, b: &str) -> bool {
+@@ -137,7 +216,75 @@ pub fn newer(a: &str, b: &str) -> bool {
  
  impl Updater {
      pub fn new(data_dir: &Path, wake: impl Fn() + Send + Sync + 'static) -> Self {
@@ -30109,7 +30116,7 @@ index d8f9163..49de6f1 100644
      }
  
      pub fn state(&self) -> State {
-@@ -182,6 +325,66 @@ impl Updater {
+@@ -182,6 +329,66 @@ impl Updater {
          None
      }
  
@@ -30176,7 +30183,7 @@ index d8f9163..49de6f1 100644
      /// How many times bitchord has been downloaded: every release asset's GitHub download
      /// count added up (installers, plus the copies the updater fetched). Fetched in the
      /// background the first time it's asked for; `None` until it arrives.
-@@ -255,7 +458,6 @@ impl Updater {
+@@ -255,7 +462,6 @@ impl Updater {
              return Ok(State::UpToDate);
          }
          let version = tag.trim_start_matches('v').to_owned();
@@ -30184,7 +30191,7 @@ index d8f9163..49de6f1 100644
          let want = asset_name(&version);
          // A release published before its installer was built: nothing to install
          // yet, so this isn't an error. The next check picks it up.
-@@ -265,23 +467,40 @@ impl Updater {
+@@ -265,23 +471,40 @@ impl Updater {
          };
          let url = asset["browser_download_url"].as_str().ok_or_else(|| anyhow::anyhow!("asset has no URL"))?;
          let size = asset["size"].as_u64().unwrap_or(0);
@@ -30230,7 +30237,19 @@ index d8f9163..49de6f1 100644
                  }
              }
              std::io::Write::flush(&mut file)?;
-@@ -317,6 +536,8 @@ impl Updater {
+@@ -302,7 +525,10 @@ impl Updater {
+             }
+         }
+         let unpacked = self.dir.join(format!("bitchord-{version}"));
+-        let ready = if cfg!(target_os = "macos") && !portable {
++        // Linux's .deb is handed to the package manager as it is.
++        let ready = if path.extension().is_some_and(|e| e == "deb") {
++            path
++        } else if cfg!(target_os = "macos") && !portable {
+             open_dmg(&path, &unpacked)?
+         } else if portable || cfg!(unix) {
+             unzip_exe(&path, &unpacked)?
+@@ -317,11 +543,17 @@ impl Updater {
      /// (if `relaunch`) start the updated app.
      pub fn install(&self, relaunch: bool) {
          let State::Ready { installer, .. } = self.state() else { return };
@@ -30239,7 +30258,16 @@ index d8f9163..49de6f1 100644
          let exe = std::env::current_exe().unwrap_or_default();
          #[cfg(target_os = "macos")]
          if let (Some(new), Some(app)) = (bundle_of(&installer), bundle_of(&exe)) {
-@@ -330,7 +551,7 @@ impl Updater {
+             return replace_bundle(new, app, relaunch);
+         }
++        #[cfg(target_os = "linux")]
++        if installer.extension().is_some_and(|e| e == "deb") {
++            return install_deb(&installer, &exe, relaunch);
++        }
+         #[cfg(unix)]
+         replace_binary(&installer, &exe, relaunch);
+         #[cfg(windows)]
+@@ -330,7 +562,7 @@ impl Updater {
  
      #[cfg(windows)]
      fn run_installer(&self, installer: &Path, exe: &Path, relaunch: bool) {
@@ -30248,7 +30276,44 @@ index d8f9163..49de6f1 100644
              return swap_exe(installer, exe, relaunch);
          }
          // Update the copy that's running: an all-users install lives under Program Files
-@@ -476,7 +697,7 @@ fn unzip_exe(zip: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
+@@ -379,6 +611,36 @@ fn swap_exe(new: &Path, exe: &Path, relaunch: bool) {
+     }
+ }
+ 
++/// Installs a downloaded .deb once this process has gone. The package needs an
++/// administrator, so Linux asks for the password (`pkexec`); where nothing can ask, or the
++/// install is turned down, the releases page opens instead. Then the app starts again.
++#[cfg(target_os = "linux")]
++fn install_deb(deb: &Path, exe: &Path, relaunch: bool) {
++    use std::os::unix::process::CommandExt;
++    const SCRIPT: &str = r#"sleep 2
++pkexec apt-get install -y "$1" || xdg-open "$2"
++[ -z "$4" ] || exec "$3" "$4""#;
++    if std::env::var_os("YTM_UPDATE_DRYRUN").is_some() {
++        log::info!("update (dry run): install {}", deb.display());
++        return;
++    }
++    log::info!("update: installing {}", deb.display());
++    let again = if relaunch { crate::deeplink::RELAUNCH_FLAG } else { "" };
++    // Its own process group, so it outlives the app.
++    let started = std::process::Command::new("sh")
++        .args(["-c", SCRIPT, "seven-update"])
++        .arg(deb)
++        .arg(RELEASES)
++        .arg(exe)
++        .arg(again)
++        .stdin(std::process::Stdio::null())
++        .process_group(0)
++        .spawn();
++    if let Err(e) = started {
++        log::warn!("update: couldn't start the installer: {e}");
++    }
++}
++
+ /// Linux: rename the new binary over this one. The running process keeps its copy
+ /// open until it exits; the next launch runs the new one.
+ #[cfg(unix)]
+@@ -476,7 +738,7 @@ fn unzip_exe(zip: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
      }
      let status = cmd.status()?;
      #[cfg(windows)]
@@ -30257,7 +30322,7 @@ index d8f9163..49de6f1 100644
      // Everything is in one top-level folder: the binary, or on macOS the app bundle.
      #[cfg(not(windows))]
      let exe = std::fs::read_dir(dir)?
-@@ -489,13 +710,15 @@ fn unzip_exe(zip: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
+@@ -489,13 +751,15 @@ fn unzip_exe(zip: &Path, dir: &Path) -> anyhow::Result<PathBuf> {
  }
  
  /// Run a cmd script detached and windowless, so it outlives this process.
@@ -30276,7 +30341,7 @@ index d8f9163..49de6f1 100644
              log::warn!("update: couldn't run the update: {e}");
          }
      }
-@@ -517,6 +740,14 @@ fn client() -> anyhow::Result<reqwest::Client> {
+@@ -517,6 +781,14 @@ fn client() -> anyhow::Result<reqwest::Client> {
  mod tests {
      use super::newer;
  
