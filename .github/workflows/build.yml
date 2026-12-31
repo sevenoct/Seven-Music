@@ -294,3 +294,88 @@ jobs:
           if [ -f mine/RELEASE_NOTES.md ]; then
             gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file mine/RELEASE_NOTES.md
           fi
+
+  # The same code for Linux, as a .deb for Ubuntu and Debian (and WSL, to try it from Windows).
+  # Every upload: the .deb under Artifacts. On a v tag it joins the Windows release above.
+  # It runs after the Windows job, so a Linux problem never holds that release back.
+  build-linux:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v5
+        with:
+          path: mine
+
+      - name: Unpack the base source and apply the patch
+        shell: bash
+        run: |
+          mkdir src
+          unzip -q "mine/$BASE" -d src
+          cd src
+          git init -q
+          git apply --whitespace=nowarn "../mine/$PATCH"
+
+      - name: Point the updater here and take the version from the tag
+        shell: bash
+        run: |
+          cd src
+          sed -i "s#OWNER/REPO#${GITHUB_REPOSITORY}#g" src/update.rs
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF_NAME#v}"
+            sed -i "0,/^version = \"[^\"]*\"/s//version = \"$v\"/" Cargo.toml
+            sed -i '/^name = "bitchord"$/{n;s/^version = .*/version = "'"$v"'"/}' Cargo.lock
+          fi
+
+      - name: Install the libraries the app builds against
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev libxdo-dev \
+            libayatana-appindicator3-dev libdbus-1-dev libssl-dev libxkbcommon-dev libwayland-dev \
+            libclang-dev clang cmake pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+
+      - name: Build
+        working-directory: src
+        run: cargo build --release --locked
+
+      - name: Make the .deb
+        shell: bash
+        run: |
+          version=0.0.0
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
+          pkg="$PWD/pkg"
+          install -Dm755 src/target/release/bitchord "$pkg/usr/lib/seven-music/seven-music"
+          strip "$pkg/usr/lib/seven-music/seven-music"
+          # Tells the app it was installed from this package, so it offers updates.
+          echo deb > "$pkg/usr/lib/seven-music/install.txt"
+          install -Dm644 src/assets/icon/icon.png "$pkg/usr/share/pixmaps/seven-music.png"
+          mkdir -p "$pkg/usr/bin" "$pkg/usr/share/applications" "$pkg/DEBIAN"
+          ln -s ../lib/seven-music/seven-music "$pkg/usr/bin/seven-music"
+          printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Seven Music' 'Comment=Music player' \
+            'Exec=seven-music' 'Icon=seven-music' 'Terminal=false' 'Categories=AudioVideo;Audio;Player;' \
+            > "$pkg/usr/share/applications/seven-music.desktop"
+          # The linked libraries are read from the program itself; the others are loaded as it runs.
+          mkdir -p deps/debian && touch deps/debian/control
+          linked=$(cd deps && dpkg-shlibdeps -O "$pkg/usr/lib/seven-music/seven-music" | sed -n 's/^shlibs:Depends=//p')
+          printf '%s\n' 'Package: seven-music' "Version: $version" 'Architecture: amd64' \
+            'Maintainer: Seven <noreply@sevenboy.my.id>' \
+            "Depends: $linked, libayatana-appindicator3-1, libxkbcommon-x11-0, libgl1, libegl1, libwayland-client0" \
+            'Recommends: libasound2-plugins, pkexec | policykit-1, xdg-utils' 'Description: Seven Music player' > "$pkg/DEBIAN/control"
+          dpkg-deb --root-owner-group --build "$pkg" seven-music-linux-amd64.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Seven-linux
+          path: seven-music-linux-amd64.deb
+
+      - name: Add it to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" seven-music-linux-amd64.deb --repo "$GITHUB_REPOSITORY" --clobber
