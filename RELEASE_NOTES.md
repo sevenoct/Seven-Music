@@ -2,6 +2,10 @@
 
 Sorry that Seven updates so often. The app still has plenty of rough edges, so we're still fixing bugs and making it better. Thank you for your patience, and please keep telling us what's wrong or what you'd like to see.
 
+## Spanish
+
+- Seven now speaks Spanish: choose Español in Settings, or on the first launch. Ya puedes usar Seven en español.
+
 ## Menus open cleanly with Specular outlines
 
 - With Specular 26 or 27, an empty outlined box no longer flashes as a menu opens.

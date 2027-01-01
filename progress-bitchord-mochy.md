@@ -1990,3 +1990,7 @@ Permintaan: buka Settings -> yang muncul tetap Account + kartu statistik, lalu k
 - [x] build.yml: job `build-linux` (ubuntu-22.04) membuat seven-music-linux-amd64.deb; artifact tiap push, ikut rilis saat tag v*. seven.patch tidak berubah (lolos cargo check Linux).
 - [ ] BELUM dijalankan: Actions Linux, pemasangan, pemutaran (tes di WSL lalu Ubuntu asli).
 - [x] Update dalam aplikasi Linux (copy dari .deb, penanda install.txt): unduh .deb dari rilis, keluar, pkexec apt-get install, buka lagi; bila gagal membuka halaman rilis. seven.patch dan build.yml diperbarui. cargo check Linux lolos; script .deb diuji dengan program tiruan. BELUM dites nyata; Windows tidak dicek ulang (perubahan khusus Linux).
+
+## Sesi 31 Des: bahasa Spanyol
+- [x] src/i18n_es.rs (es-ES, 371 entri, istilah umum aplikasi musik), CHOICES jadi 3, deteksi bahasa sistem Spanyol, tile + bendera di onboarding. Syarat & Ketentuan onboarding dan teks tanpa entri tetap Inggris.
+- cargo check Linux lolos; tampilan BELUM dilihat (teks Spanyol lebih panjang, cek yang terpotong).
